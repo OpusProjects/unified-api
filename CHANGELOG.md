@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.38.2](https://github.com/OpusProjects/unified-api/compare/v0.38.1...v0.38.2) (2026-12-08)
+
+
+### Fixed
+
+* update vulnerable and yanked dependencies in lockfile ([#311](https://github.com/OpusProjects/unified-api/issues/311)) ([fe55800](https://github.com/OpusProjects/unified-api/commit/fe5580034d09c9791eb6408236d8b25f384150ff))
+
 ## [0.38.1](https://github.com/OpusProjects/unified-api/compare/v0.38.0...v0.38.1) (2026-11-17)
 
 

@@ -23,7 +23,7 @@ import { SourcesPage } from "./features/sources/SourcesPage";
 import { TopologyPage } from "./features/topology/TopologyPage";
 
 startApp({
-  product: "unified-api",
+  product: "Unified API",
   sections: [
     {
       path: "/",

@@ -11,7 +11,7 @@ use crate::adapters::r#in::http::spec;
 
 pub fn site() -> web_rs::Site {
     web_rs::Site {
-        product: "unified-api",
+        product: "Unified API",
         spec: spec::spec(),
         session_cookie: COOKIE_NAME,
         login_cookie: "uapi_login",

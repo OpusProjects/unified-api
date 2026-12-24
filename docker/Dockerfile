@@ -1,12 +1,12 @@
-# Stage 1: the web UI. The ui repository is its own project with its own
-# versions; each unified-api release pins the one it ships (UI_REF), so an
-# image always serves the UI it was tested with.
+# Stage 1: the web UI, from ui/. The packages it installs are copied first, so
+# that layer is reused until one of them moves. Nothing here feeds the Rust
+# stages below: a change in ui/ never compiles the service again.
 FROM node:22-alpine AS ui
-ARG UI_REF=v0.8.0
-RUN apk add --no-cache git \
-    && git clone --depth 1 --branch "$UI_REF" https://github.com/OpusProjects/ui.git /ui
 WORKDIR /ui
-RUN npm ci --no-audit --no-fund && npm run build
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY ui/ ./
+RUN npm run build
 
 # Stage 2: build, in two steps so a release only compiles what changed.
 # cargo-chef reduces the manifests to a recipe (the service's own version
@@ -65,7 +65,7 @@ RUN mkdir -p /var/lib/unified-api && chown unified:unified /var/lib/unified-api
 COPY --from=builder /app/target/release/unified-api /usr/local/bin/unified-api
 # Served at "/" when the config points server.ui.assets_dir here (the bundled
 # config does).
-COPY --from=ui /ui/apps/unified-api/dist /usr/share/unified-api/ui
+COPY --from=ui /ui/dist /usr/share/unified-api/ui
 COPY config/ /app/config/
 # Demo connector/enricher/output scripts the default config points at. They
 # double as the integration-test fixtures, so they live under tests/ (mirroring

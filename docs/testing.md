@@ -17,6 +17,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+The web UI in `ui/` has its own tests and checks: see
+[CONTRIBUTING.md](../CONTRIBUTING.md#working-on-the-web-ui).
+
 - [Prerequisites](#prerequisites)
 - [What runs](#what-runs)
 - [Sample scripts](#sample-scripts)

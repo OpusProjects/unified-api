@@ -19,6 +19,7 @@ Any behavior change for API consumers or config? Note breaking changes here
 ## Checklist
 
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` pass locally
+- [ ] If `ui/` changed: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:e2e` pass in `ui/`
 - [ ] Tests added or updated for the change
 - [ ] Docs updated (`README.md`, `docs/`, or `CLAUDE.md`) if behavior or config changed
 - [ ] The title reads as a CHANGELOG line for users (it becomes one: see `docs/releasing.md`)

@@ -4,3 +4,8 @@ target/
 .gitignore
 .dockerignore
 *.md
+ui/node_modules/
+ui/dist/
+ui/tests/
+ui/test-results/
+ui/playwright-report/

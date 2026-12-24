@@ -168,8 +168,8 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auth-rs"
-version = "0.3.0"
-source = "git+https://github.com/OpusProjects/auth?tag=v0.3.0#d12dcd0cd25bb67d6bea5ee29d83410f3d0d18dd"
+version = "0.4.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.4.0#c2aea9ad56f4f689e0051f0c71695c9816adeb6c"
 dependencies = [
  "axum",
  "dashmap",
@@ -1167,8 +1167,8 @@ dependencies = [
 
 [[package]]
 name = "git-rs"
-version = "0.2.1"
-source = "git+https://github.com/OpusProjects/git?tag=v0.2.1#510ebae9ac531119265aa8b29acb6a1f50fc13b3"
+version = "0.4.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.4.0#c2aea9ad56f4f689e0051f0c71695c9816adeb6c"
 dependencies = [
  "base64 0.23.1",
  "tokio",
@@ -2827,8 +2827,8 @@ dependencies = [
 
 [[package]]
 name = "secrets-rs"
-version = "0.3.0"
-source = "git+https://github.com/OpusProjects/auth?tag=v0.3.0#d12dcd0cd25bb67d6bea5ee29d83410f3d0d18dd"
+version = "0.4.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.4.0#c2aea9ad56f4f689e0051f0c71695c9816adeb6c"
 dependencies = [
  "reqwest",
  "serde",
@@ -3808,8 +3808,8 @@ dependencies = [
 
 [[package]]
 name = "web-rs"
-version = "0.3.2"
-source = "git+https://github.com/OpusProjects/web?tag=v0.3.2#7fb5b22cb969ad04919f1c3eed426c362ed41eb6"
+version = "0.4.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.4.0#c2aea9ad56f4f689e0051f0c71695c9816adeb6c"
 dependencies = [
  "auth-rs",
  "axum",

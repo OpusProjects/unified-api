@@ -39,19 +39,16 @@ russh = "0.66.1"
 serde = { version = "1", features = ["derive", "rc"] }   # rc: Serialize/Deserialize for Arc<T>
 serde_json = "1"
 serde-saphyr = "3"       # pure-Rust YAML reader (no unsafe-libyaml); we only ever read YAML
-# Credential resolution (env vars, JSON files, Vault) and LDAP sign-in, shared
-# with unified-gitops: one repository, two crates, released together, so both
-# lines always name the same tag. See the auth repository's docs/development.md for
-# building against a local checkout.
-secrets-rs = { git = "https://github.com/OpusProjects/auth", tag = "v0.3.0" }
-auth-rs = { git = "https://github.com/OpusProjects/auth", tag = "v0.3.0" }
-# Git checkouts (clone, pull), shared with unified-gitops. See the git
-# repository's docs/development.md for building against a local checkout.
-git-rs = { git = "https://github.com/OpusProjects/git", tag = "v0.2.1" }
-# The web layer (the error shape, audit events, the web UI, route help from the
-# OpenAPI document), shared with unified-gitops. See the web repository's
+# What this service shares with unified-gitops, from one repository whose crates are
+# released together, so every line always names the same tag: credential
+# resolution (env vars, JSON files, Vault), LDAP sign-in with API keys and
+# sessions, git checkouts, and the web layer (the error shape, audit events,
+# the web UI, route help from the OpenAPI document). See its
 # docs/development.md for building against a local checkout.
-web-rs = { git = "https://github.com/OpusProjects/web", tag = "v0.3.2" }
+secrets-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.4.0" }
+auth-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.4.0" }
+git-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.4.0" }
+web-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.4.0" }
 tokio = { version = "1", features = ["full"] }
 # The CORS middleware wraps tower-http's CorsLayer around the rest of the
 # stack per request (Layer + oneshot from `util`), which is what makes the

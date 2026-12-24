@@ -152,10 +152,9 @@ async fn start_server(auth_attempted: Arc<AtomicBool>) -> SocketAddr {
 
 async fn serve(auth_attempted: Arc<AtomicBool>, echo: bool) -> SocketAddr {
     let key = russh::keys::decode_secret_key(SERVER_KEY, None).unwrap();
-    let config = Arc::new(server::Config {
-        keys: vec![key],
-        ..Default::default()
-    });
+    let mut config = server::Config::default();
+    config.keys = vec![key];
+    let config = Arc::new(config);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

@@ -302,8 +302,8 @@ config.yaml still works.
 ## Shared code with unified-gitops
 
 Credential resolution, LDAP sign-in, API keys and browser sessions live in
-[auth](https://github.com/OpusProjects/auth), two crates pinned
-by tag in `Cargo.toml`: `secrets-rs` (Credential, SecretsPort, the env and
+[libs](https://github.com/OpusProjects/libs), four crates released together
+and pinned by one tag in `Cargo.toml`: `secrets-rs` (Credential, SecretsPort, the env and
 Vault adapters, the cache, `build_chain`, `SecretsConfig`) and `auth-rs`
 (DirectoryPort, LdapDirectory, `LdapConfig<R>`, the login use case and
 throttle; its `http` module: the API key registry and middleware, the session
@@ -315,23 +315,22 @@ checks, in this service's words), the access rule type and its `grant_for`,
 `Permissions`, `resolve_api_keys`, the cookie name (`uapi_session`), the
 `ApiError` wording of a refusal, the login page and the Users page.
 
-- **Fix a bug in that code in the auth repository**, release it, then move both
+- **Fix a bug in that code in the libs repository**, release it, then move both
   services to the new tag in a `build:` PR (`cargo update -p secrets-rs
-  -p auth-rs`). Never patch a copy here.
+  -p auth-rs -p git-rs -p web-rs`). Never patch a copy here.
 - To try a change before it is released, point both dependencies at a local
-  checkout with an uncommitted `[patch."https://github.com/OpusProjects/auth"]`
-  section (see the auth repository's `docs/development.md`).
-- `deny.toml` allows exactly these git sources (auth, git and web).
+  checkout with an uncommitted `[patch."https://github.com/OpusProjects/libs"]`
+  section (see the libs repository's `docs/development.md`).
+- `deny.toml` allows exactly that one git source.
 
 Git checkouts (clone, pull, the commit a checkout is at) come the same way from
-[git](https://github.com/OpusProjects/git)'s `git-rs` crate: `GitPort`,
+[libs](https://github.com/OpusProjects/libs)'s `git-rs` crate: `GitPort`,
 `Remote` and `CliGit`, re-exported from `ports::git` and `adapters::out::git::cli`.
 `GitProject::remote()` is what a project hands to git; when to pull, the
-per-checkout lock and sync health stay in `application/projects.rs`. Move to a
-new release with `cargo update -p git-rs` in a `build:` PR; try a change
-first with an uncommitted `[patch."https://github.com/OpusProjects/git"]`.
+per-checkout lock and sync health stay in `application/projects.rs`. It moves
+to a new release together with the other crates.
 
-The web layer comes the same way from [web](https://github.com/OpusProjects/web)'s
+The web layer comes the same way from [libs](https://github.com/OpusProjects/libs)'s
 `web-rs` crate: `ApiError`/`ErrorBody` (re-exported from `http::error`, with
 this service's `SourceErrors` refusals in an extension trait beside them),
 `audit::record`, the web UI serving (`http::ui_assets`, fixed to `Permissions`)
@@ -348,7 +347,7 @@ this service's `Site` (its name, cookies, and `/api/v1/endpoints/{id}` as a
 route whose body is the product), and `http/login.rs` keeps the route
 functions and a `SignIn` that runs the LDAP login and maps its `Grant`. The
 Users page (`http/users.rs`) stays here: its fields are this service's scopes.
-Move to a new release with `cargo update -p web-rs` in a `build:` PR.
+It moves to a new release together with the other crates.
 
 ## Releasing a new version
 

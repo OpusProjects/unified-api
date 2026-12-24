@@ -5,10 +5,10 @@ address in a browser, sign in, and see its sources, endpoints, projects,
 credentials, federation topology, metrics and configuration, with a host
 search across all of it.
 
-The UI is its own project, [ui](https://github.com/OpusProjects/ui),
-with its own versions. Each unified-api release builds the ui version
-it was tested with into its image (`UI_REF` in `docker/Dockerfile`), and serves
-the built files itself: no proxy in front, no second container.
+The UI lives in this repository, in `ui/`, and is released with the service: the
+image holds the UI of the same commit, and the service serves the built files
+itself, with no proxy in front and no second container. What it shares with
+unified-gitops' UI comes from the packages of [ui](https://github.com/OpusProjects/ui).
 
 ## Turning it on
 
@@ -61,8 +61,7 @@ allows: a restricted key sees only its sources and endpoints, and the
 admin-only pages (projects, credentials, configuration) are left out of the
 menu.
 
-## Running the UI from its own repository
+## Working on the UI
 
-For working on the UI, the ui repository runs it on Vite against any unified-api
-(`npm run dev`), and has a demo image with nginx in front of the API. Both are
-described in its README; neither is needed to use the UI.
+Its code is in `ui/`, beside the API it shows. [CONTRIBUTING.md](../CONTRIBUTING.md#working-on-the-web-ui)
+says how to run it against a local service, its checks, and how to regenerate the API types.

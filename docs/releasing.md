@@ -73,6 +73,9 @@ Versions follow [Semantic Versioning](https://semver.org/) with a `v` on the tag
 A pull request with only hidden types merged since the last release opens no
 release PR; it ships with the next `feat:` or `fix:`.
 
+The web UI in `ui/` is part of the service and has no version of its own: the only version is the one
+in `Cargo.toml`, and a `feat:` or `fix:` in `ui/` releases the service like any other.
+
 ---
 
 ## What goes in the CHANGELOG

@@ -32,3 +32,18 @@ updates:
     commit-message:
       prefix: "build"
       include: "scope"
+
+  # Keep the web UI's npm packages up to date. The two @opusprojects packages
+  # are files of the ui repository's releases, not of the npm registry, so
+  # they are moved by hand (see CONTRIBUTING.md).
+  - package-ecosystem: "npm"
+    directory: "/ui"
+    schedule:
+      interval: "weekly"
+    # No cooldown, as above
+    cooldown:
+      exclude: ["*"]
+    # One PR per package bump, same reasoning as above
+    commit-message:
+      prefix: "build"
+      include: "scope"

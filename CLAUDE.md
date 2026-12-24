@@ -117,6 +117,8 @@ src/
 │       ├── output/           # process.rs: OutputPort → tokio::process
 │       └── secrets/          # re-exports secrets-rs' env, vault, cache, reloadable, mock;
 │                             #   build_chain(cfg) — the one place the chain is wired here
+ui/                           # The web UI (React, Vite): src/, tests/ (Playwright, mocked API);
+                              #   src/api/schema.ts is generated from the OpenAPI document
 config/                       # Example config: config.yaml + item files (sources/, connectors/, ...)
 tests/                        # Integration tests (*.rs), with sample scripts mirroring src/adapters/out/:
 └── adapters/
@@ -384,8 +386,9 @@ Release by hand.
   is a first-time contributor until one of its PRs is merged); see
   docs/releasing.md. Only releases publish; `build.yaml` builds
   the image on PRs and pushes and throws it away.
-- `UI_REF` in `docker/Dockerfile` (the bundled ui) is not bumped by
-  release-please: move it in a `build:` PR before the release that ships it.
+- The web UI (`ui/`) has no version of its own and ships with the service. The
+  release of its shared packages (`ui/package.json`) is not bumped by
+  release-please nor Dependabot: move both in a `build:` PR (CONTRIBUTING.md).
 
 ## Conventions
 

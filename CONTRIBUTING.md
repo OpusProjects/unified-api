@@ -112,20 +112,19 @@ so it never reaches the browser. Run `npx playwright install chromium` once befo
   `@opusprojects/console` (the shell, lists, health, metrics and sign-in) are used by every UI, and
   are changed in [ui](https://github.com/OpusProjects/ui). Only what is this service's own is here.
 
-### Moving to a new release of the shared packages
+## New releases of libs and ui
 
-Both packages are files attached to each release of ui, and `ui/package.json` names them by
-address. Dependabot does not follow those, so they are moved by hand, always together, in a
-`build:` PR (or in the PR that needs what is new in them):
+A new release of [libs](https://github.com/OpusProjects/libs) (the shared crates) or
+[ui](https://github.com/OpusProjects/ui) (the two web packages) arrives as a pull request,
+`build: move to libs vX.Y.Z` or `build: move to ui vX.Y.Z`. The **Shared libraries** workflow looks for one
+every day, and at once when it is run from the Actions tab. Dependabot leaves them alone.
 
-```bash
-cd ui
-V=X.Y.Z    # the ui release, without the v
-BASE=https://github.com/OpusProjects/ui/releases/download/v$V
-npm install $BASE/opusprojects-console-$V.tgz $BASE/opusprojects-ui-$V.tgz
-```
-
-Commit `package.json` and `package-lock.json`, after the checks above.
+- Review it and merge it once its checks are green. If it changes what a person sees, give it a `feat` or
+  `fix` title first, since the title is the CHANGELOG line
+- If it needs changes here, push them to its branch: from then on the workflow leaves that branch alone
+- If a CI run in it waits for approval, approve it, as in
+  [a release PR](docs/releasing.md#when-the-release-prs-checks-wait-for-approval)
+- Close it to skip that release: it is not opened again until there is a newer one
 
 ## Releases
 

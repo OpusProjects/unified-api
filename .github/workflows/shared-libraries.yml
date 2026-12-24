@@ -1,0 +1,29 @@
+name: Shared libraries
+
+# Once a day, opens or updates the pull request that moves this repository to
+# the latest release of libs (the shared crates) and of ui (the web packages),
+# one for each. What it does and when it leaves things alone is written in the
+# workflow it calls: https://github.com/OpusProjects/.github
+#
+# It is called at main and not at a tag or a commit: it belongs to the same
+# people as this repository, a fix has to reach every product without a pull
+# request in each, and it cannot merge anything, so what it proposes still goes
+# through the required checks and a person.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  # By hand from the Actions tab, to not wait for tomorrow after a release
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  move:
+    name: Move
+    permissions:
+      contents: write # pushing build/libs and build/ui
+      pull-requests: write
+      actions: write # running CI on them, which their push does not start
+    uses: OpusProjects/.github/.github/workflows/shared-libraries.yml@main

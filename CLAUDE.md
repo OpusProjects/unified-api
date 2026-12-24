@@ -317,9 +317,9 @@ checks, in this service's words), the access rule type and its `grant_for`,
 `Permissions`, `resolve_api_keys`, the cookie name (`uapi_session`), the
 `ApiError` wording of a refusal, the login page and the Users page.
 
-- **Fix a bug in that code in the libs repository**, release it, then move both
-  services to the new tag in a `build:` PR (`cargo update -p secrets-rs
-  -p auth-rs -p git-rs -p web-rs`). Never patch a copy here.
+- **Fix a bug in that code in the libs repository**, and release
+  it: the Shared libraries workflow then opens the PR that moves each service
+  to the new tag (see CONTRIBUTING.md). Never patch a copy here.
 - To try a change before it is released, point both dependencies at a local
   checkout with an uncommitted `[patch."https://github.com/OpusProjects/libs"]`
   section (see the libs repository's `docs/development.md`).

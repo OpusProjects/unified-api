@@ -28,14 +28,21 @@ updates:
     # tag (git-rs v0.2.1) into an attempted downgrade that failed every run.
     cooldown:
       exclude: ["*"]
+    # The crates of the libs repository all have to name the same tag, and here
+    # each would get a PR of its own: shared-libraries.yml moves them together
+    ignore:
+      - dependency-name: "secrets-rs"
+      - dependency-name: "auth-rs"
+      - dependency-name: "git-rs"
+      - dependency-name: "web-rs"
     # One PR per crate bump, same reasoning as above
     commit-message:
       prefix: "build"
       include: "scope"
 
   # Keep the web UI's npm packages up to date. The two @opusprojects packages
-  # are files of the ui repository's releases, not of the npm registry, so
-  # they are moved by hand (see CONTRIBUTING.md).
+  # are files of the ui repository's releases, not of the npm registry, which
+  # Dependabot does not follow: shared-libraries.yml moves them.
   - package-ecosystem: "npm"
     directory: "/ui"
     schedule:

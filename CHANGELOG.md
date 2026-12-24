@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.38.3](https://github.com/OpusProjects/unified-api/compare/v0.38.2...v0.38.3) (2026-12-24)
+
+
+### Fixed
+
+* refuse a host key that changes during an SSH session, and channels opened by the server ([#327](https://github.com/OpusProjects/unified-api/issues/327)) ([72a627f](https://github.com/OpusProjects/unified-api/commit/72a627f682eab8a315cf9d5f094b6eee84051bc8))
+* show the product's name, Unified API, in the menu, the browser tab and the sign-in page ([#330](https://github.com/OpusProjects/unified-api/issues/330)) ([85b90de](https://github.com/OpusProjects/unified-api/commit/85b90deabdc9b067ba0e72887b7772b99c872737))
+
 ## [0.38.2](https://github.com/OpusProjects/unified-api/compare/v0.38.1...v0.38.2) (2026-12-17)
 
 

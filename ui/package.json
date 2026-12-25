@@ -11,8 +11,8 @@
     "generate:api": "npx -y -p openapi-typescript@7.13.0 -p typescript@5.9.3 -c \"openapi-typescript ${UNIFIED_API_URL:-http://localhost:8182}/api-docs/openapi.json -o src/api/schema.ts\" && prettier --write src/api/schema.ts"
   },
   "dependencies": {
-    "@opusprojects/console": "https://github.com/OpusProjects/ui/releases/download/v0.9.0/opusprojects-console-0.9.0.tgz",
-    "@opusprojects/ui": "https://github.com/OpusProjects/ui/releases/download/v0.9.0/opusprojects-ui-0.9.0.tgz",
+    "@opusprojects/console": "https://github.com/OpusProjects/ui/releases/download/v0.10.0/opusprojects-console-0.10.0.tgz",
+    "@opusprojects/ui": "https://github.com/OpusProjects/ui/releases/download/v0.10.0/opusprojects-ui-0.10.0.tgz",
     "@tanstack/react-query": "^5.108.9",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",

@@ -128,6 +128,7 @@ this repository's code: they come from [libs](https://github.com/OpusProjects/li
 | `git-rs` | `GitPort`, `CliGit` (clone and pull through the git binary, credentials off the command line) | `ports::git`, `adapters::out::git::cli` |
 | `web-rs` | `ApiError`, `ErrorBody`, audit events, the web UI serving, route help from the OpenAPI document, the browsable pages, the sign-in form | `http::error`, `http::audit`, `http::ui_assets`, `http::spec`, `http::html`, `http::login` |
 | `config-rs` | The configuration folder: strict YAML, its store, what a reload changed, the configuration API | `domain::yaml`, `http::config`, `ports::config_store`, `adapters::out::config` |
+| `logs-rs` | The start of the log: its level, and text or JSON | `main.rs` calls it |
 
 The re-exports keep the layers readable: a port is still listed under `ports/`, an adapter under
 `adapters/out/`. What stays here is this service's own: the load-time checks on a credential

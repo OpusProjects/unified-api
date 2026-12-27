@@ -353,6 +353,8 @@ service's loader by `fs_store`), the file rules (`config_files`,
 does and which API keys it leaves in force); `config_handlers!` makes the route
 functions, with their OpenAPI annotations.
 
+The log starts in `main.rs` with `logs_rs::init()`: `RUST_LOG` sets the level, `LOG_FORMAT` text or JSON.
+
 ## Releasing a new version
 
 Releases are cut by release-please (`.github/workflows/release.yml`), as

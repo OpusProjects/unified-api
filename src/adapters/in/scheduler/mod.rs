@@ -270,7 +270,7 @@ async fn scheduled_enrichment(
         None => {
             warn!(
                 enricher = %enricher_id,
-                target = %enricher.target_id,
+                source = %enricher.target_id,
                 "Target not in cache, skipping"
             );
             true
@@ -882,7 +882,7 @@ fn start_enricher_tasks(
                 Ok(cron) => {
                     info!(
                         enricher = %enricher_id,
-                        target = %enricher.target_id,
+                        source = %enricher.target_id,
                         schedule = %expression,
                         "Enricher scheduled (cron, UTC)"
                     );
@@ -896,7 +896,7 @@ fn start_enricher_tasks(
             (None, Some(secs)) if secs > 0 => {
                 info!(
                     enricher = %enricher_id,
-                    target = %enricher.target_id,
+                    source = %enricher.target_id,
                     interval_secs = secs,
                     "Enricher scheduled"
                 );

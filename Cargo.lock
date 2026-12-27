@@ -1704,6 +1704,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
+name = "logs-rs"
+version = "0.6.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.6.0#aba5b2d7d4c11ae4dbee5cb8a1dee9d300043e5d"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "loom"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3611,6 +3620,7 @@ dependencies = [
  "hmac",
  "http-body-util",
  "jiff",
+ "logs-rs",
  "metrics",
  "metrics-exporter-prometheus",
  "reqwest",

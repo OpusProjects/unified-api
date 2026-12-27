@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.39.0](https://github.com/OpusProjects/unified-api/compare/v0.38.3...v0.39.0) (2026-12-27)
+
+
+### Added
+
+* warn before the session ends, with a button to stay signed in ([#331](https://github.com/OpusProjects/unified-api/issues/331)) ([5badbcf](https://github.com/OpusProjects/unified-api/commit/5badbcfbb5112e96b9b339ac4d71c429a26cc141))
+* write the log as JSON when LOG_FORMAT asks for it ([#336](https://github.com/OpusProjects/unified-api/issues/336)) ([b5b560c](https://github.com/OpusProjects/unified-api/commit/b5b560c226e3194b6d8f0c4e6650ccc36b71afdd))
+
 ## [0.38.3](https://github.com/OpusProjects/unified-api/compare/v0.38.2...v0.38.3) (2026-12-24)
 
 

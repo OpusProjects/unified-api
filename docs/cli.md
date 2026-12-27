@@ -83,6 +83,7 @@ variables. None are mandatory — the defaults are safe for local development.
 | `CONFIG_DIR` | `config` (relative to CWD) | Path to the configuration directory (`config.yaml` plus item files) |
 | `UNIFIED_API_KEY` | *(unset — auth disabled)* | Static API key for `/api/v1/*` routes. Compared in constant time. Health, metrics and Swagger remain public |
 | `RUST_LOG` | `info` | Log level filter ([`tracing` / `EnvFilter`](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html) syntax) |
+| `LOG_FORMAT` | `text` | `text` for people, or `json` for a log collector: one object per line. See [observability](observability.md#logs-and-metrics) |
 
 Credentials are resolved from additional env vars whose names come from the
 `credentials` items — see [configuration](configuration.md) for the
@@ -99,6 +100,7 @@ RUST_LOG=debug cargo run                      # everything at debug
 RUST_LOG=unified_api=debug cargo run          # debug only for this crate
 RUST_LOG=unified_api=debug,tower_http=debug cargo run  # + HTTP request detail
 RUST_LOG=warn cargo run                       # quiet — warnings and errors only
+LOG_FORMAT=json cargo run                     # one JSON object per line
 ```
 
 ---

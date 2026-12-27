@@ -12,8 +12,8 @@ use crate::config::AppConfig;
 // comments and key order intact, which any parse-and-reserialize scheme
 // would quietly destroy.
 //
-// The port and its types are web-rs's (the `web` repository), generic over
+// The port and its types are config-rs's (the `libs` repository), generic over
 // what a directory loads into; this service's store loads an AppConfig.
-pub use web_rs::config::{ConfigChange, ConfigFileStat, ConfigStore};
+pub use config_rs::{ConfigChange, ConfigFileStat, ConfigStore};
 
 pub type ConfigStorePort = dyn ConfigStore<Config = AppConfig>;

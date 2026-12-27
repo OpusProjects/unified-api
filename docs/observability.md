@@ -84,6 +84,14 @@ status and latency (a `tower-http` trace layer); set `tower_http=debug` for more
 detail. Sync and enrich outcomes are logged with source ids, host counts and
 durations.
 
+With `LOG_FORMAT=json` each line is a JSON object, for Loki and other collectors. This finds every change made through the API:
+
+```logql
+{container="unified-api"} | json | target="audit"
+```
+
+[The page of the log library](https://github.com/OpusProjects/libs/blob/main/docs/logs.md#sending-the-log-to-loki) has a collector to copy.
+
 Every request also carries a `request_id`: taken from the client's
 `x-request-id` header when one is sent (so a consumer can stitch these lines
 into its own trace), assigned from a per-process counter otherwise, and echoed

@@ -35,6 +35,8 @@ updates:
       - dependency-name: "auth-rs"
       - dependency-name: "git-rs"
       - dependency-name: "web-rs"
+      - dependency-name: "config-rs"
+      - dependency-name: "logs-rs"
     # One PR per crate bump, same reasoning as above
     commit-message:
       prefix: "build"

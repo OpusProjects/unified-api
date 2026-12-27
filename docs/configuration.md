@@ -762,4 +762,5 @@ Everything the process reads from the environment, including where each credenti
 | `UNIFIED_API_KEY` | Legacy single admin key: when set, it authenticates like an admin `api_keys` item (see [API](api.md)); health probes and Swagger stay public |
 | per `api_keys` item | Each key definition names the env var holding its secret |
 | `RUST_LOG` | Log filter, e.g. `debug` or `unified_api=debug` (default `info`) |
+| `LOG_FORMAT` | `text` (default) or `json`, for a log collector. Any other value stops the start |
 | per credential | Secret values, each variable named by a credential's `env_vars` |

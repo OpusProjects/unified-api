@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use tracing::info;
@@ -42,43 +41,7 @@ pub fn drop_unconfigured_entries(state: &AppState) -> Vec<String> {
     dropped
 }
 
-// What changed in one section of the configuration, by id.
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct SectionDelta {
-    pub added: Vec<String>,
-    pub removed: Vec<String>,
-    pub changed: Vec<String>,
-}
-
-impl SectionDelta {
-    pub fn between<T: PartialEq>(old: &HashMap<String, T>, new: &HashMap<String, T>) -> Self {
-        let mut delta = Self::default();
-        for (id, value) in new {
-            match old.get(id) {
-                None => delta.added.push(id.clone()),
-                Some(previous) if previous != value => delta.changed.push(id.clone()),
-                Some(_) => {}
-            }
-        }
-        for id in old.keys() {
-            if !new.contains_key(id) {
-                delta.removed.push(id.clone());
-            }
-        }
-        delta.added.sort();
-        delta.removed.sort();
-        delta.changed.sort();
-        delta
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.changed.is_empty()
-    }
-
-    pub fn total(&self) -> usize {
-        self.added.len() + self.removed.len() + self.changed.len()
-    }
-}
+pub use config_rs::SectionDelta;
 
 // What a reload did, in enough detail that a pipeline can log it and an
 // operator can tell "nothing changed" from "nothing was applied".
@@ -239,56 +202,48 @@ fn diff(
         ..ReloadReport::default()
     };
 
-    let mut applied = Vec::new();
-    for (name, delta) in [
-        ("sources", &report.sources),
-        ("connectors", &report.connectors),
-        ("views", &report.views),
-        ("enrichers", &report.enrichers),
-        ("endpoints", &report.endpoints),
-        ("projects", &report.projects),
-        ("credentials", &report.credentials),
-    ] {
-        if !delta.is_empty() {
-            applied.push(name.to_string());
-        }
-    }
-    if previous.secrets != next.secrets {
-        applied.push("secrets".to_string());
-    }
-    if previous.readyz_require_all_sources != next.readyz_require_all_sources {
-        applied.push("server.readyz_require_all_sources".to_string());
-    }
-    if previous.metrics_require_auth != next.metrics_require_auth {
-        applied.push("server.metrics_require_auth".to_string());
-    }
-    if previous.cors_allowed_origins != next.cors_allowed_origins {
-        applied.push("server.cors_allowed_origins".to_string());
-    }
-    if previous.max_body_bytes != next.max_body_bytes {
-        applied.push("server.max_body_bytes".to_string());
-    }
-    if previous.shutdown_grace_seconds != next.shutdown_grace_seconds {
-        applied.push("server.shutdown_grace_seconds".to_string());
-    }
-    if previous.url != next.url {
-        applied.push("server.url".to_string());
-    }
-    if previous.name != next.name {
-        applied.push("server.name".to_string());
-    }
-    if previous.refresh_timeout_seconds != next.refresh_timeout_seconds {
-        applied.push("server.refresh_timeout_seconds".to_string());
-    }
-    if previous.refresh_max_concurrent != next.refresh_max_concurrent {
-        applied.push("server.refresh_max_concurrent".to_string());
-    }
-    if previous.ldap != next.ldap {
-        applied.push("server.ui.ldap".to_string());
-    }
-    if previous.ui_home != next.ui_home {
-        applied.push("server.ui.home".to_string());
-    }
+    let mut applied = config_rs::changed_keys([
+        ("sources", !report.sources.is_empty()),
+        ("connectors", !report.connectors.is_empty()),
+        ("views", !report.views.is_empty()),
+        ("enrichers", !report.enrichers.is_empty()),
+        ("endpoints", !report.endpoints.is_empty()),
+        ("projects", !report.projects.is_empty()),
+        ("credentials", !report.credentials.is_empty()),
+        ("secrets", previous.secrets != next.secrets),
+        (
+            "server.readyz_require_all_sources",
+            previous.readyz_require_all_sources != next.readyz_require_all_sources,
+        ),
+        (
+            "server.metrics_require_auth",
+            previous.metrics_require_auth != next.metrics_require_auth,
+        ),
+        (
+            "server.cors_allowed_origins",
+            previous.cors_allowed_origins != next.cors_allowed_origins,
+        ),
+        (
+            "server.max_body_bytes",
+            previous.max_body_bytes != next.max_body_bytes,
+        ),
+        (
+            "server.shutdown_grace_seconds",
+            previous.shutdown_grace_seconds != next.shutdown_grace_seconds,
+        ),
+        ("server.url", previous.url != next.url),
+        ("server.name", previous.name != next.name),
+        (
+            "server.refresh_timeout_seconds",
+            previous.refresh_timeout_seconds != next.refresh_timeout_seconds,
+        ),
+        (
+            "server.refresh_max_concurrent",
+            previous.refresh_max_concurrent != next.refresh_max_concurrent,
+        ),
+        ("server.ui.ldap", previous.ldap != next.ldap),
+        ("server.ui.home", previous.ui_home != next.ui_home),
+    ]);
     applied.sort();
     report.applied = applied;
 
@@ -300,27 +255,4 @@ fn diff(
     }
 
     report
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_delta_names_what_arrived_left_and_changed() {
-        let old: HashMap<String, u8> = [("a".into(), 1), ("b".into(), 2)].into_iter().collect();
-        let new: HashMap<String, u8> = [("b".into(), 9), ("c".into(), 3)].into_iter().collect();
-
-        let delta = SectionDelta::between(&old, &new);
-
-        assert_eq!(delta.added, vec!["c"]);
-        assert_eq!(delta.removed, vec!["a"]);
-        assert_eq!(delta.changed, vec!["b"]);
-        assert_eq!(delta.total(), 3);
-    }
-
-    #[test]
-    fn an_identical_map_is_an_empty_delta() {
-        let map: HashMap<String, u8> = [("a".into(), 1)].into_iter().collect();
-        assert!(SectionDelta::between(&map, &map).is_empty());
-    }
 }

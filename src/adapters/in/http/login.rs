@@ -111,3 +111,12 @@ pub async fn logout(
     let next = form.ok().and_then(|Form(f)| f.next);
     web_rs::login::logout(&site(), &sessions.0, &headers, next)
 }
+
+// POST /api/v1/session/extend: the session's time starts again, for the page
+// that warns before it ends.
+pub async fn extend(
+    axum::Extension(sessions): axum::Extension<Sessions>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    web_rs::login::extend(&site(), &sessions.0, &headers)
+}

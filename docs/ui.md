@@ -51,6 +51,10 @@ UI sends the browser to the API's login page (`/api/v1/login`, an API key or
 LDAP: see [ldap-login.md](ldap-login.md)), with `?next=` set to the page it
 was on. After signing in the browser returns there.
 
+A session lasts one hour (`server.ui.session_ttl_seconds`). A minute before the
+end, the page counts down, and **Stay signed in** starts the hour again, up to
+12 hours after the login.
+
 A login with no `next` (someone opening `/api/v1/login` directly) lands on
 `server.ui.home`, which defaults to `/` when `assets_dir` is set and to the
 API's own pages (`/api/v1/`) when it is not. Signing out from the UI returns to

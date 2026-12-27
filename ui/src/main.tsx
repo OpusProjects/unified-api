@@ -24,6 +24,9 @@ import { TopologyPage } from "./features/topology/TopologyPage";
 
 startApp({
   product: "Unified API",
+  // The mark alone: the tab icon has a square of its own, which would show as
+  // a box on the dark menu.
+  logo: "/logo.svg",
   sections: [
     {
       path: "/",

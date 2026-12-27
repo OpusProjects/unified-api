@@ -320,6 +320,50 @@ async fn without_next_a_login_lands_on_the_configured_home() {
     assert_eq!(location(&resp), "/sources");
 }
 
+// The page counts down from what each answer says, and "Stay signed in"
+// starts the session's time again. Like every write of a session, only with
+// its CSRF token.
+#[tokio::test]
+async fn a_session_says_how_long_it_has_left_and_can_be_extended() {
+    let app = app(Some(ldap()));
+    let signed_in = submit(&app, "username=jdoe&password=right").await;
+    let session = cookie(&signed_in, "uapi_session").expect("session cookie");
+    let send = |method: &'static str, uri: &'static str, csrf: Option<String>| {
+        let app = app.clone();
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, format!("uapi_session={session}"));
+        if let Some(csrf) = csrf {
+            req = req.header("x-csrf-token", csrf);
+        }
+        async move { app.oneshot(req.body(Body::empty()).unwrap()).await.unwrap() }
+    };
+    let left = |resp: &axum::response::Response| -> u64 {
+        resp.headers()["x-session-expires-in"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+
+    let who = send("GET", "/api/v1/auth", None).await;
+    assert!((3590..=3600).contains(&left(&who)));
+    let who: serde_json::Value = serde_json::from_str(&body(who).await).unwrap();
+    let csrf = who["me"]["csrf_token"].as_str().unwrap().to_string();
+
+    let refused = send("POST", "/api/v1/session/extend", None).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let extended = send("POST", "/api/v1/session/extend", Some(csrf)).await;
+    assert_eq!(extended.status(), StatusCode::NO_CONTENT);
+    assert!((3590..=3600).contains(&left(&extended)));
+    assert_eq!(
+        cookie(&extended, "uapi_session"),
+        Some(session.clone()),
+        "the browser's cookie is renewed with it"
+    );
+}
+
 // Signing out from the UI posts next=/, and the sign-in page it lands on
 // carries it, so signing straight back in returns to the UI.
 #[tokio::test]

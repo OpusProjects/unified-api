@@ -143,7 +143,8 @@ the UI too.
 
 What ends it:
 
-- logout, or `session_ttl_seconds`;
+- logout, or `session_ttl_seconds`. A minute before, the page counts down, and
+  **Stay signed in** starts that time again, up to 12 hours after the login;
 - a restart;
 - **a reload that changes `server.ui.ldap`**. A session carries the permissions
   its rules granted at login, so changed rules end the LDAP sessions and the next

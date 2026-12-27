@@ -132,6 +132,14 @@ pub fn create_router(state: Arc<AppState>, api_keys: Arc<ApiKeyRegistry>) -> Rou
     // credential, no HTML renderer, no method override.
     let ui = state.ui.clone();
 
+    // "Stay signed in". Behind the key middleware, unlike the sign-in below:
+    // only a live session can be extended, and only with its CSRF token.
+    let api_routes = if ui.enabled {
+        api_routes.route("/api/v1/session/extend", post(http::login::extend))
+    } else {
+        api_routes
+    };
+
     let api_routes = api_routes
         .layer(middleware::from_fn(http::auth::require_api_key))
         .layer(axum::Extension(ApiKeys::new(Arc::clone(&api_keys))));

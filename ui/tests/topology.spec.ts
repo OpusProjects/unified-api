@@ -313,7 +313,7 @@ test("the line keeps whole chips when they come out wider than measured", async 
       document.head.append(style);
     });
   });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1310, height: 800 });
   await page.goto("/topology");
   const row = page.locator("[data-line]", { has: page.getByRole("button") });
   await expect(row).toHaveCount(1);

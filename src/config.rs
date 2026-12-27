@@ -1,6 +1,5 @@
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::Path;
 
 use crate::domain::api_key::{ApiKeyDef, ApiKeyRole};
@@ -15,8 +14,9 @@ use crate::domain::source::{Source, SourceDef};
 use crate::domain::view::View;
 
 // Which files make up a configuration directory, and the rule an item name or
-// a path segment must meet: web-rs's, the same rule the config API applies.
-pub use web_rs::config::{REQUIRED_CONFIG_FILE, config_files, is_config_path, is_safe_id};
+// a path segment must meet: config-rs's, the same rule the config API applies.
+pub use config_rs::{REQUIRED_CONFIG_FILE, config_files, is_config_path, is_safe_id};
+use config_rs::{read_config_yaml, read_item_files};
 
 pub struct AppConfig {
     pub server: ServerConfig,
@@ -246,20 +246,7 @@ fn default_projects_dir() -> String {
     "projects".to_string()
 }
 
-// Writing this directory over the API — config.yaml, `config_api:` section
-// (optional)
-#[derive(Deserialize, Default, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct ConfigApiConfig {
-    // OFF by default, and deliberately not a thing that can be turned on from
-    // the API itself: a running instance whose configuration directory is
-    // read-only is the pre-existing behavior, and it stays the behavior for
-    // every deployment that does not opt in. Turning it on means an admin key
-    // can rewrite every file the loader reads — api_keys.yaml included, which
-    // is the same authority as editing the directory the container mounts.
-    #[serde(default)]
-    pub enabled: bool,
-}
+pub use config_rs::ConfigApiConfig;
 
 // The configuration directory is laid out the way AWX config as code is:
 // config.yaml at the root holds the server settings, and every other *.yaml /
@@ -404,34 +391,29 @@ impl RestartOnlySettings {
     // The config.yaml keys that differ, named as they are written in the file
     // so the answer can be pasted into a search.
     pub fn changed_keys(&self, other: &Self) -> Vec<String> {
-        let mut keys = Vec::new();
-        let mut check = |differs: bool, key: &str| {
-            if differs {
-                keys.push(key.to_string());
-            }
-        };
-        check(self.host != other.host, "server.host");
-        check(self.port != other.port, "server.port");
-        check(
-            self.persistence_path != other.persistence_path
-                || self.persistence_interval_seconds != other.persistence_interval_seconds,
-            "cache.persistence",
-        );
-        check(self.projects_dir != other.projects_dir, "projects.dir");
-        check(
-            self.config_api_enabled != other.config_api_enabled,
-            "config_api.enabled",
-        );
-        check(self.ui_enabled != other.ui_enabled, "server.ui.enabled");
-        check(
-            self.session_ttl_seconds != other.session_ttl_seconds,
-            "server.ui.session_ttl_seconds",
-        );
-        check(
-            self.ui_assets_dir != other.ui_assets_dir,
-            "server.ui.assets_dir",
-        );
-        keys
+        config_rs::changed_keys([
+            ("server.host", self.host != other.host),
+            ("server.port", self.port != other.port),
+            (
+                "cache.persistence",
+                self.persistence_path != other.persistence_path
+                    || self.persistence_interval_seconds != other.persistence_interval_seconds,
+            ),
+            ("projects.dir", self.projects_dir != other.projects_dir),
+            (
+                "config_api.enabled",
+                self.config_api_enabled != other.config_api_enabled,
+            ),
+            ("server.ui.enabled", self.ui_enabled != other.ui_enabled),
+            (
+                "server.ui.session_ttl_seconds",
+                self.session_ttl_seconds != other.session_ttl_seconds,
+            ),
+            (
+                "server.ui.assets_dir",
+                self.ui_assets_dir != other.ui_assets_dir,
+            ),
+        ])
     }
 }
 
@@ -458,12 +440,7 @@ impl AppConfig {
     // --check-config run — or one rejected API write — reports the whole list
     // instead of the first line of it.
     pub fn validate(&self) -> Result<(), Box<dyn std::error::Error>> {
-        let errors = self.validate_errors();
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(ConfigErrors::new(errors).into())
-        }
+        Ok(ConfigErrors::check(self.validate_errors())?)
     }
 
     // The same checks, as a list rather than as one joined string. The config
@@ -1142,9 +1119,9 @@ impl AppConfig {
 //
 // Loading fails in two shapes — a file that does not parse (one error) and a
 // directory that parses but does not hang together (one per broken
-// reference). ConfigErrors holds either as a list; it is web-rs's, since the
+// reference). ConfigErrors holds either as a list; it is config-rs's, since the
 // config API reports the same list.
-pub use web_rs::config::ConfigErrors;
+pub use config_rs::ConfigErrors;
 
 pub fn load_config(config_dir: &str) -> Result<AppConfig, Box<dyn std::error::Error>> {
     Ok(load_config_detailed(Path::new(config_dir))?)
@@ -1160,25 +1137,16 @@ pub fn load_config_detailed(dir: &Path) -> Result<AppConfig, ConfigErrors> {
 
 fn load(dir: &Path) -> Result<AppConfig, ConfigErrors> {
     // config.yaml is mandatory — without server config we cannot start
-    let server_file: ServerFile = load_yaml_file(&dir.join(REQUIRED_CONFIG_FILE))
-        .map_err(|e| ConfigErrors::single(format!("{REQUIRED_CONFIG_FILE}: {e}")))?;
+    let server_file: ServerFile = read_config_yaml(dir)?;
 
     // Every other file holds items. All of them are read before anything is
     // reported, so a push with three typos in three files names all three.
     let mut errors = Vec::new();
     let mut entries: HashMap<&str, Vec<Entry>> = HashMap::new();
-    let files = config_files(dir).map_err(ConfigErrors::single)?;
-    for file in files.iter().filter(|f| *f != REQUIRED_CONFIG_FILE) {
-        if !is_config_path(file) {
-            errors.push(format!(
-                "{file}: rename it — configuration paths may only use letters, digits, \
-                 '-', '_' and '.', in segments that do not start with a dot"
-            ));
-            continue;
-        }
-        match fs::read_to_string(dir.join(file)) {
-            Ok(text) => read_items(file, &text, &mut entries, &mut errors),
-            Err(e) => errors.push(format!("{file}: {e}")),
+    for (file, text) in read_item_files(dir)? {
+        match text {
+            Ok(text) => read_items(&file, &text, &mut entries, &mut errors),
+            Err(e) => errors.push(e),
         }
     }
     let mut section = |name: &str| entries.remove(name).unwrap_or_default();
@@ -1255,12 +1223,8 @@ fn load(dir: &Path) -> Result<AppConfig, ConfigErrors> {
         api_keys,
     };
 
-    let errors = config.validate_errors();
-    if errors.is_empty() {
-        Ok(config)
-    } else {
-        Err(ConfigErrors::new(errors))
-    }
+    ConfigErrors::check(config.validate_errors())?;
+    Ok(config)
 }
 
 // One item as found: which file, its name, and the rest of its keys.
@@ -1441,21 +1405,6 @@ fn take<T: serde::de::DeserializeOwned>(
         }
     }
     out
-}
-
-// Reads and parses a YAML file — fails if it does not exist
-fn load_yaml_file<T: serde::de::DeserializeOwned>(
-    path: &Path,
-) -> Result<T, Box<dyn std::error::Error>> {
-    let contents = fs::read_to_string(path)?;
-    // No source snippet in errors: a config file can hold a secret, and the
-    // error goes to the log. Only `true`/`false` are booleans, as in 0.31.
-    let options = serde_saphyr::options! {
-        with_snippet: false,
-        strict_booleans: true,
-    };
-    let parsed = serde_saphyr::from_str_with_options(&contents, options)?;
-    Ok(parsed)
 }
 
 #[cfg(test)]

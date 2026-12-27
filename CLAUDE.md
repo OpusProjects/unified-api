@@ -72,7 +72,7 @@ src/
 │   └── credentials.rs        # resolve_credentials
 ├── ports/                    # Trait definitions (interfaces)
 │   ├── cache.rs              # CachePort (incl. atomic update/merge_or_insert)
-│   ├── config_store.rs       # ConfigStorePort = web-rs ConfigStore over AppConfig
+│   ├── config_store.rs       # ConfigStorePort = config-rs ConfigStore over AppConfig
 │   ├── connector.rs          # ConnectorPort
 │   ├── enricher.rs           # EnricherPort
 │   ├── git.rs                # GitPort (project checkouts), re-exported from git-rs
@@ -106,7 +106,7 @@ src/
 │   │   └── scheduler/        # interval-based sync/enrich (calls application/)
 │   └── out/                  # Driven adapters: the app drives the outside world
 │       ├── cache/            # memory.rs: CachePort → DashMap; persistence.rs: disk snapshots
-│       ├── config/           # fs.rs: fs_store(dir) = web-rs FsConfigStore + this loader
+│       ├── config/           # fs.rs: fs_store(dir) = config-rs FsConfigStore + this loader
 │       ├── connectors/       # process.rs → tokio::process; ssh.rs → russh;
 │       │                     #   static_inventory.rs → Ansible YAML on disk;
 │       │                     #   remote.rs → another unified-api (federation)
@@ -304,7 +304,7 @@ config.yaml still works.
 ## Shared code with unified-gitops
 
 Credential resolution, LDAP sign-in, API keys and browser sessions live in
-[libs](https://github.com/OpusProjects/libs), four crates released together
+[libs](https://github.com/OpusProjects/libs), whose crates are released together
 and pinned by one tag in `Cargo.toml`: `secrets-rs` (Credential, SecretsPort, the env and
 Vault adapters, the cache, `build_chain`, `SecretsConfig`) and `auth-rs`
 (DirectoryPort, LdapDirectory, `LdapConfig<R>`, the login use case and
@@ -337,19 +337,21 @@ The web layer comes the same way from [libs](https://github.com/OpusProjects/lib
 this service's `SourceErrors` refusals in an extension trait beside them),
 `audit::record`, the web UI serving (`http::ui_assets`, fixed to `Permissions`)
 the route help the browsable pages read from the OpenAPI document
-(`http::spec`, built once from `ApiDoc`), and the config API: the store
-(`FsConfigStore`, staged validation and atomic commit, built with this
-service's loader by `fs_store`), the file rules (`config_files`,
-`is_config_path`, `is_safe_id`, `ConfigErrors`) and every config route's logic.
-`http/config.rs` keeps the route functions (for their OpenAPI annotations),
-`ConfigSummary`, `ReloadInfo` and a `ConfigHost`: what a reload does and which
-API keys it leaves in force. The browsable pages (`web_rs::pages::negotiate`)
+(`http::spec`, built once from `ApiDoc`). The browsable pages (`web_rs::pages::negotiate`)
 and the sign-in form (`web_rs::login`) come from it too: `http::html::site()` is
 this service's `Site` (its name, cookies, and `/api/v1/endpoints/{id}` as a
 route whose body is the product), and `http/login.rs` keeps the route
 functions and a `SignIn` that runs the LDAP login and maps its `Grant`. The
 Users page (`http/users.rs`) stays here: its fields are this service's scopes.
 It moves to a new release together with the other crates.
+
+The configuration folder comes from its `config-rs` crate: the strict YAML reader, the store
+(`FsConfigStore`, staged validation and atomic commit, built with this
+service's loader by `fs_store`), the file rules (`config_files`,
+`is_config_path`, `is_safe_id`, `ConfigErrors`), what a reload changed, and every config route.
+`http/config.rs` keeps `ConfigSummary`, `ReloadInfo` and a `ConfigHost` (what a reload
+does and which API keys it leaves in force); `config_handlers!` makes the route
+functions, with their OpenAPI annotations.
 
 ## Releasing a new version
 

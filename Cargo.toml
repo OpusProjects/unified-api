@@ -41,10 +41,11 @@ serde-saphyr = "3"       # pure-Rust YAML reader (no unsafe-libyaml); we only ev
 # What this service shares with unified-gitops, from one repository whose crates are
 # released together, so every line always names the same tag: credential
 # resolution (env vars, JSON files, Vault), LDAP sign-in with API keys and
-# sessions, git checkouts, the web layer (the error shape, audit events,
-# the web UI, route help from the OpenAPI document), the configuration
-# folder with its API, and the start of the log. See its docs/development.md
-# for building against a local checkout.
+# sessions, git checkouts and how their pulls go, the web layer (the error
+# shape, audit events, the web UI, the layers around the routes), the
+# configuration folder with its API, the start of the log, running scripts
+# with their Python environments, and the metrics every service has. See its
+# docs/development.md for building against a local checkout.
 secrets-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.6.0" }
 auth-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.6.0" }
 git-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.6.0" }
@@ -55,15 +56,8 @@ connectors-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.6.0" }
 projects-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.6.0" }
 metrics-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.6.0" }
 tokio = { version = "1", features = ["full"] }
-# The CORS middleware wraps tower-http's CorsLayer around the rest of the
-# stack per request (Layer + oneshot from `util`), which is what makes the
-# origin list reloadable. Already in the tree as an axum dependency — this
-# adds no new code to the build.
-tower = { version = "0.5", default-features = false, features = ["util"] }
-tower-http = { version = "0.7", features = ["cors", "trace", "compression-gzip", "request-id", "fs"] }
 tracing = "0.1"
 utoipa = { version = "6", features = ["axum_extras"] }
-utoipa-swagger-ui = { version = "10", features = ["axum"] }
 # jiff, not croner's default chrono: chrono is flagged unmaintained
 # (RUSTSEC-2026-0543). jiff 1 is the line croner 5 uses, and croner's API takes
 # its types, so the two move together; "std" for the clock, and no time zone
@@ -96,5 +90,5 @@ tokio = { version = "1", features = ["test-util"] }
 # dependency — Cargo unifies them.
 russh = "0.67.1"
 tempfile = "3"
-tower = "0.5"            # to call the app as a service (no TCP)
+tower = { version = "0.5", default-features = false, features = ["util"] }   # to call the app as a service (no TCP)
 http-body-util = "0.1"   # to read the body of responses

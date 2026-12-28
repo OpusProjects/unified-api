@@ -2,116 +2,26 @@
 // secrets adapter reads them from, shared with unified-gitops); this module
 // re-exports them so the rest of the service keeps naming
 // `crate::domain::credential::Credential`.
-pub use secrets_rs::credential::{Credential, CredentialType, delivery_id, variable_part};
+pub use secrets_rs::credential::{Credential, CredentialType, delivery_id, ids_where};
 
 // What this service checks about a credential when it loads its
-// configuration, in its own words. A trait because Credential is a type from
+// configuration: what secrets-rs refuses for any service, and the deprecated
+// forms only this one still reads. A trait because Credential is a type from
 // another crate: Rust only lets a crate add inherent methods to its own types,
 // so the service's rules arrive as an extension trait instead — bring
 // `CredentialRules` into scope and `credential.errors(id)` works as before.
 pub trait CredentialRules {
-    fn fields(&self) -> Vec<String>;
     fn errors(&self, id: &str) -> Vec<String>;
     fn deprecation(&self, id: &str) -> Option<String>;
 }
 
 impl CredentialRules for Credential {
-    // The secret fields it delivers (not its file_keys), sorted.
-    fn fields(&self) -> Vec<String> {
-        let names = if self.vault_path.is_none() && !self.env_vars.is_empty() {
-            self.env_vars.keys()
-        } else {
-            self.secret_keys.keys()
-        };
-        let mut fields: Vec<String> = names.cloned().collect();
-        fields.sort();
-        fields
-    }
-
     // What the item says that cannot mean anything: two env forms at once, or
     // secret_keys with nowhere to read them from.
     fn errors(&self, id: &str) -> Vec<String> {
-        let mut errors = Vec::new();
-        let connection = [
-            ("address", self.address.is_some()),
-            ("mount", self.mount.is_some()),
-            ("kubernetes_role", self.kubernetes_role.is_some()),
-            ("jwt_path", self.jwt_path.is_some()),
-            ("timeout_seconds", self.timeout_seconds.is_some()),
-            ("cache_ttl_seconds", self.cache_ttl_seconds.is_some()),
-        ];
+        let mut errors = self.connection_errors(id);
         if self.credential_type == CredentialType::Vault {
-            match &self.address {
-                None => errors.push(format!(
-                    "Credential '{id}' is a Vault but has no address (https://vault.example.com:8200)"
-                )),
-                Some(a) if !(a.starts_with("https://") || a.starts_with("http://")) => errors
-                    .push(format!(
-                        "Credential '{id}': address '{a}' must be an http:// or https:// address"
-                    )),
-                Some(_) => {}
-            }
-            for field in self.env_vars.keys().filter(|f| *f != "token") {
-                errors.push(format!(
-                    "Credential '{id}': env_vars.{field} is not a field of a Vault — the only \
-                     one is `token`, the variable holding its token"
-                ));
-            }
-            match (
-                self.env_vars.contains_key("token"),
-                self.kubernetes_role.is_some(),
-            ) {
-                (true, true) => errors.push(format!(
-                    "Credential '{id}' logs in to Vault both with env_vars.token and \
-                     kubernetes_role — keep one"
-                )),
-                (false, false) => errors.push(format!(
-                    "Credential '{id}' has no way to log in to Vault: set env_vars: {{token: \
-                     <VAR>}} or kubernetes_role"
-                )),
-                _ => {}
-            }
-            for (key, set) in [
-                ("vault_path", self.vault_path.is_some()),
-                ("vault", self.vault.is_some()),
-                ("env_prefix", self.env_prefix.is_some()),
-                ("secret_file", self.secret_file.is_some()),
-                ("secret_keys", !self.secret_keys.is_empty()),
-                ("file_keys", !self.file_keys.is_empty()),
-            ] {
-                if set {
-                    errors.push(format!(
-                        "Credential '{id}' is a Vault and sets {key}, which only the \
-                         credentials reading from a Vault use"
-                    ));
-                }
-            }
-            if self.timeout_seconds == Some(0) {
-                errors.push(format!(
-                    "Credential '{id}': timeout_seconds 0 would fail every request to this \
-                     Vault — give it a bound in seconds (default 10)"
-                ));
-            }
-            if self.jwt_path.is_some() && self.kubernetes_role.is_none() {
-                errors.push(format!(
-                    "Credential '{id}' sets jwt_path without kubernetes_role — it is only \
-                     read for Kubernetes auth"
-                ));
-            }
             return errors;
-        }
-        for (key, set) in connection {
-            if set {
-                errors.push(format!(
-                    "Credential '{id}' sets {key}, which only a `type: vault` credential uses"
-                ));
-            }
-        }
-        if self.vault.is_some() && self.vault_path.is_none() {
-            errors.push(format!(
-                "Credential '{id}' names vault '{}' but no vault_path to read there",
-                self.vault.as_deref().unwrap_or_default()
-            ));
         }
         if !self.env_vars.is_empty() && self.env_prefix.is_some() {
             errors.push(format!(
@@ -119,43 +29,7 @@ impl CredentialRules for Credential {
                  which names each variable in full"
             ));
         }
-        // One credential reads from one place. env_vars beside a vault_path
-        // or a secret_file used to load, and one side was silently never
-        // read (Vault wins over env_vars; env_vars over the file).
-        if !self.env_vars.is_empty() {
-            for (key, set) in [
-                ("vault_path", self.vault_path.is_some()),
-                ("secret_file", self.secret_file.is_some()),
-                ("secret_keys", !self.secret_keys.is_empty()),
-            ] {
-                if set {
-                    errors.push(format!(
-                        "Credential '{id}' sets {key} beside env_vars — a credential reads \
-                         from one place: env_vars names each variable, so keep it or {key}, \
-                         not both"
-                    ));
-                }
-            }
-        } else {
-            // The same rule for the older forms: a Vault path wins over the
-            // env prefix, which wins over the file, and the loser was never
-            // read, silently.
-            let places: Vec<&str> = [
-                ("vault_path", self.vault_path.is_some()),
-                ("env_prefix", self.env_prefix.is_some()),
-                ("secret_file", self.secret_file.is_some()),
-            ]
-            .into_iter()
-            .filter_map(|(key, set)| set.then_some(key))
-            .collect();
-            if places.len() > 1 {
-                errors.push(format!(
-                    "Credential '{id}' reads from {} — a credential reads from one place: \
-                     keep one",
-                    places.join(" and ")
-                ));
-            }
-        }
+        errors.extend(self.one_place_errors(id));
         errors
     }
 
@@ -215,7 +89,7 @@ mod tests {
         );
         assert_eq!(c.backend(), "env");
         assert_eq!(c.env_var_names(), vec!["D42_PASS", "D42_USER"]);
-        assert_eq!(c.fields(), vec!["password", "username"]);
+        assert_eq!(c.declared_fields(), vec!["password", "username"]);
         assert!(c.deprecation("cred-d42").is_none());
         assert!(c.errors("cred-d42").is_empty());
     }

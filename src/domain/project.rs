@@ -15,8 +15,10 @@ pub struct GitProject {
     pub name: String,
     pub git_url: String,
 
-    // Branch to clone/pull — if not specified, "main"
-    #[serde(default = "default_branch")]
+    // Branch to clone/pull — if not specified, "main".
+    // #[serde(default = "function_name")] calls that function when the field
+    // does not appear in the YAML.
+    #[serde(default = "projects_rs::default_branch")]
     pub branch: String,
 
     // Credentials for a private repo (GitHub token, SSH key, etc.):
@@ -106,13 +108,6 @@ impl GitProject {
              release; write credentials: [{credential}]"
         ))
     }
-}
-
-// Function that returns the default value for branch.
-// #[serde(default = "function_name")] calls this function
-// when the field does not appear in the YAML.
-fn default_branch() -> String {
-    "main".to_string()
 }
 
 impl GitProject {

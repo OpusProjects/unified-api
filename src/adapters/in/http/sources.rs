@@ -22,7 +22,6 @@ use crate::domain::dataset::{Group, HostVars};
 use crate::domain::group_trim;
 use crate::domain::host_filter::HostFilter;
 use crate::domain::inherit::{self, GroupRef, Inherited};
-use crate::domain::sync_health::SyncHealth;
 use crate::domain::var_path::VarSelect;
 
 // Read from the sources cache: list, full dataset, and per-host status.
@@ -314,24 +313,7 @@ pub struct CachedSourceInfo {
 // anything is still managing to refresh it — the difference between "syncs
 // hourly, last one 20 minutes ago" and "connector has been failing since
 // Tuesday", which used to be visible only in the logs.
-#[derive(Serialize, ToSchema)]
-pub struct SyncHealthInfo {
-    pub last_attempt_age_seconds: Option<u64>,
-    pub last_success_age_seconds: Option<u64>,
-    pub last_error: Option<String>,
-    pub consecutive_failures: u32,
-}
-
-impl From<SyncHealth> for SyncHealthInfo {
-    fn from(health: SyncHealth) -> Self {
-        Self {
-            last_attempt_age_seconds: health.last_attempt_age_seconds,
-            last_success_age_seconds: health.last_success_age_seconds,
-            last_error: health.last_error,
-            consecutive_failures: health.consecutive_failures,
-        }
-    }
-}
+pub use crate::domain::sync_health::SyncHealth as SyncHealthInfo;
 
 // One run of a source's syncs or a project's pulls, newest first in the
 // `history` beside the health above: what that health sums up, run by run.
@@ -389,20 +371,22 @@ pub struct RunInfo {
 impl RunInfo {
     // `who`: whether this caller may see who asked (admin keys).
     pub fn from_run(run: crate::domain::sync_health::RunRecord, who: bool) -> Self {
-        let changed = run.changes.is_some();
-        let changes = run.changes.unwrap_or_default();
+        let age_seconds = run.age_seconds();
+        let detail = run.detail;
+        let changed = detail.changes.is_some();
+        let changes = detail.changes.unwrap_or_default();
         let added = (changes.added_count > 0).then_some(changes.added);
         let removed = (changes.removed_count > 0).then_some(changes.removed);
         Self {
-            age_seconds: crate::domain::unix_now().saturating_sub(run.started_at),
+            age_seconds,
             started_at: run.started_at,
             duration_ms: run.duration_ms,
             trigger: run.trigger.name(),
             by: run.by.filter(|_| who),
-            scope: run.scope,
+            scope: detail.scope,
             error: run.error,
-            hosts: run.hosts,
-            groups: run.groups,
+            hosts: detail.hosts,
+            groups: detail.groups,
             // Both counts or neither: a row that names a change says how
             // many on each side, 0 included, so a reader never has to guess
             // whether a missing side means none or unknown.
@@ -466,7 +450,7 @@ pub async fn list_cached_sources(
                 is_fresh: entry.as_ref().is_some_and(|e| e.is_fresh()),
                 age_seconds: entry.as_ref().map(|e| e.age_seconds()),
                 total_hosts: entry.as_ref().map(|e| e.dataset.hostvars.len()),
-                sync_health: state.sync_health.get(&id).map(Into::into),
+                sync_health: state.sync_health.get(&id),
                 related: index::source_related(&id),
                 url: format!("/api/v1/sources/{id}"),
                 source_id: id,
@@ -1241,7 +1225,7 @@ pub async fn source_status(
 
     // Read before `id` is moved into the response. No sort here: the shared
     // filter helper already returns the hostnames in order.
-    let sync_health = state.sync_health.get(&id).map(Into::into);
+    let sync_health = state.sync_health.get(&id);
 
     Ok(Json(SourceStatus {
         source_id: id,

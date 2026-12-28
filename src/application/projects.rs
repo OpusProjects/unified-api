@@ -1,10 +1,8 @@
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-
-use dashmap::DashMap;
+use std::path::Path;
 
 use crate::domain::project::GitProject;
-use crate::domain::sync_health::{RunRecord, RunTrigger, SyncHealthRegistry};
+pub use crate::domain::sync_health::RunOrigin;
+use crate::domain::sync_health::{RunRecord, SyncDetail, SyncHealthRegistry};
 use crate::ports::git::GitPort;
 use crate::ports::secrets::SecretsPort;
 use crate::ports::venv::{VenvOutcome, VenvPort};
@@ -12,7 +10,8 @@ use crate::ports::venv::{VenvOutcome, VenvPort};
 // The use case "bring a project checkout up to date": resolve its credential
 // (if any), let the GitPort clone or update the directory, and — for projects
 // that opted in — bring the Python virtualenv in step with the checkout's
-// requirements.txt. Shared by the boot sequence in main and the periodic
+// requirements.txt. The git steps are projects-rs's, shared with
+// unified-gitops. Shared by the boot sequence in main and the periodic
 // scheduler task, like sync/enrich.
 //
 // Health is recorded here, at the one place every project sync passes through,
@@ -21,20 +20,6 @@ use crate::ports::venv::{VenvOutcome, VenvPort};
 // nothing an operator could query or alert on. A broken requirements.txt is
 // the same kind of invisible without this: the scripts would fail at import
 // time, one confusing sync error per source, with the actual cause nowhere.
-// What started a pull and who asked, for the project's history.
-#[derive(Debug, Clone)]
-pub struct RunOrigin {
-    pub trigger: RunTrigger,
-    // The API key's name or the signed-in user, for a manual pull.
-    pub by: Option<String>,
-}
-
-impl RunOrigin {
-    pub fn of(trigger: RunTrigger) -> Self {
-        Self { trigger, by: None }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub async fn sync_project(
     git: &dyn GitPort,
@@ -55,91 +40,63 @@ pub async fn sync_project(
     // the second pull simply runs after the first, which is also what the
     // working tree wants (two git processes in one directory fight over
     // index.lock). Taken before the clock starts: the wait is not the pull.
-    let checkout = checkout_lock(&dir);
-    let _checkout = checkout.lock().await;
+    let checkout = projects_rs::checkout_lock(&dir);
+    let _checkout = checkout.write().await;
     let started_at = crate::domain::unix_now();
     let start = std::time::Instant::now();
     // The commit before and after: what the pull moved the checkout over,
     // which is when desired state or a script changed.
-    let before = git.revision(&dir).await;
-    let result = run(git, secrets, venv, project_id, project, projects_dir).await;
-    let after = git.revision(&dir).await;
+    let (result, before, after) =
+        match projects_rs::resolve_credential(secrets, project.credential_id()).await {
+            Ok(credentials) => {
+                // Bounded like every connector/enricher/output run: a git
+                // remote that never answers used to hang this future — and
+                // with it whatever awaited the sync.
+                let pulled = projects_rs::pull(
+                    git,
+                    &dir,
+                    &project.remote(),
+                    &credentials,
+                    project.timeout_seconds,
+                )
+                .await;
+                let result = match pulled.result {
+                    Ok(()) => update_venv(venv, project_id, project, projects_dir).await,
+                    failed => failed,
+                };
+                (result, pulled.before, pulled.after)
+            }
+            // Nothing was pulled, so the checkout is where it was.
+            Err(error) => {
+                let revision = git.revision(&dir).await;
+                (Err(error), revision.clone(), revision)
+            }
+        };
 
-    match &result {
-        Ok(()) => health.record_success(project_id),
-        Err(error) => health.record_failure(project_id, error),
-    }
-    health.record_run(
+    health.record(
         project_id,
         RunRecord {
             started_at,
             duration_ms: start.elapsed().as_millis() as u64,
             trigger: origin.trigger,
             by: origin.by,
-            scope: None,
             error: result.as_ref().err().cloned(),
-            hosts: None,
-            groups: None,
-            changes: None,
             revision_before: before,
             revision: after,
+            detail: SyncDetail::default(),
         },
     );
 
     result
 }
 
-// The lock for one checkout directory, created on first use.
-//
-// A process-wide map rather than a field on AppState because the pulls that
-// must serialise do not all have an AppState: the boot clones in main run
-// before it exists. Keyed by the checkout directory — the thing actually
-// shared — so two apps a test builds over different directories never wait
-// on each other. Entries are never removed: one small mutex per project ever
-// configured.
-fn checkout_lock(dir: &Path) -> Arc<tokio::sync::Mutex<()>> {
-    static LOCKS: OnceLock<DashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>> = OnceLock::new();
-    LOCKS
-        .get_or_init(DashMap::new)
-        .entry(dir.to_path_buf())
-        .or_default()
-        .clone()
-}
-
-async fn run(
-    git: &dyn GitPort,
-    secrets: &dyn SecretsPort,
+// The step after a pull that worked, for a project that opted in.
+async fn update_venv(
     venv: &dyn VenvPort,
     project_id: &str,
     project: &GitProject,
     projects_dir: &Path,
 ) -> Result<(), String> {
-    let credentials = match project.credential_id() {
-        Some(credential_id) => secrets
-            .resolve(credential_id)
-            .await
-            .map_err(|e| format!("credential '{}': {}", credential_id, e.message))?,
-        None => Default::default(),
-    };
-
-    let dir = projects_dir.join(project_id);
-    // Bounded like every connector/enricher/output run: a git remote that
-    // never answers used to hang this future — and with it whatever awaited
-    // the sync. Dropping the future on timeout kills the git child
-    // (kill_on_drop in the adapter), so nothing keeps running behind our back.
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(project.timeout_seconds),
-        git.ensure(&dir, &project.remote(), &credentials),
-    )
-    .await
-    {
-        Ok(result) => result.map_err(|e| e.message),
-        Err(_elapsed) => Err(format!(
-            "git operation timed out after {}s",
-            project.timeout_seconds
-        )),
-    }?;
-
     if !project.python_venv {
         return Ok(());
     }
@@ -172,10 +129,11 @@ async fn run(
 mod tests {
     use super::*;
     use crate::adapters::out::secrets::mock::MockSecrets;
+    use crate::domain::sync_health::RunTrigger;
     use crate::ports::git::{GitError, GitFuture};
-    use std::collections::HashMap;
-
     use crate::ports::venv::MockVenv;
+    use std::collections::HashMap;
+    use std::sync::Arc;
 
     // A GitPort that answers what it is told to, so the test controls the
     // outcome without a git binary or a network.

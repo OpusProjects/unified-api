@@ -10,7 +10,7 @@ use crate::application::sync::{
     DEFAULT_REFRESH_DEPTH, Enrichment, SyncCoordinator, SyncRequest, SyncScope, sync_source,
 };
 use crate::domain::source::{AdvertisedScopeRegistry, Source};
-use crate::domain::sync_health::{RunRecord, RunTrigger, SyncHealthRegistry};
+use crate::domain::sync_health::{RunRecord, RunTrigger, SyncDetail, SyncHealthRegistry};
 use crate::ports::cache::CachePort;
 use crate::ports::connector::ConnectorPort;
 use crate::ports::secrets::SecretsPort;
@@ -324,24 +324,23 @@ pub async fn refresh_hosts(
             let landed = health.history(source_id).first().is_some_and(|run| {
                 Some(run) != newest_before.as_ref()
                     && run.trigger == RunTrigger::Refresh
-                    && run.scope.as_deref() == Some(scope_label.as_str())
+                    && run.detail.scope.as_deref() == Some(scope_label.as_str())
             });
             if !landed {
-                health.record_failure(source_id, &error);
-                health.record_run(
+                health.record(
                     source_id,
                     RunRecord {
                         started_at,
                         duration_ms: clock.elapsed().as_millis() as u64,
                         trigger: RunTrigger::Refresh,
                         by: None,
-                        scope: Some(scope_label),
                         error: Some(error.clone()),
-                        hosts: None,
-                        groups: None,
-                        changes: None,
                         revision_before: None,
                         revision: None,
+                        detail: SyncDetail {
+                            scope: Some(scope_label),
+                            ..Default::default()
+                        },
                     },
                 );
             }

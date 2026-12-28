@@ -10,7 +10,7 @@ use crate::domain::dataset::{Dataset, Group, HostVars};
 use crate::domain::enricher::Enricher;
 use crate::domain::host_changes::HostChanges;
 use crate::domain::source::{AdvertisedScopeRegistry, ConnectorType, Source};
-use crate::domain::sync_health::{RunRecord, RunTrigger, SyncHealthRegistry};
+use crate::domain::sync_health::{RunRecord, RunTrigger, SyncDetail, SyncHealthRegistry};
 use crate::domain::sync_mode::SyncMode;
 use crate::ports::cache::CachePort;
 use crate::ports::connector::{ConnectorOutput, ConnectorPort};
@@ -338,11 +338,7 @@ pub async fn sync_source(
     // a caller that gives up while an enricher runs (an on-demand refresh past
     // its budget) must find this sync recorded as what it was, not as a
     // failure the data in the cache contradicts.
-    match &outcome.error {
-        None => health.record_success(source_id),
-        Some(error) => health.record_failure(source_id, error),
-    }
-    health.record_run(
+    health.record(
         source_id,
         RunRecord {
             started_at,
@@ -352,13 +348,15 @@ pub async fn sync_source(
             duration_ms: outcome.duration_ms as u64,
             trigger: run_trigger,
             by,
-            scope: Some(outcome.scope.clone()),
             error: outcome.error.clone(),
-            hosts: outcome.success().then_some(outcome.total_hosts),
-            groups: outcome.success().then_some(outcome.total_groups),
-            changes: outcome.changes.clone(),
             revision_before: None,
             revision: None,
+            detail: SyncDetail {
+                scope: Some(outcome.scope.clone()),
+                hosts: outcome.success().then_some(outcome.total_hosts),
+                groups: outcome.success().then_some(outcome.total_groups),
+                changes: outcome.changes.clone(),
+            },
         },
     );
 
@@ -1592,11 +1590,11 @@ mod concurrency_tests {
         assert_eq!(history[0].trigger, RunTrigger::Manual);
         let history = &history[1..];
         assert_eq!(history[0].trigger, RunTrigger::Scheduled, "newest first");
-        assert_eq!(history[0].scope.as_deref(), Some("host:a"));
+        assert_eq!(history[0].detail.scope.as_deref(), Some("host:a"));
         assert_eq!(history[1].trigger, RunTrigger::Manual);
         assert_eq!(history[1].by.as_deref(), Some("key-ops"));
-        assert_eq!(history[1].scope.as_deref(), Some("full"));
-        assert_eq!(history[1].hosts, Some(2));
+        assert_eq!(history[1].detail.scope.as_deref(), Some("full"));
+        assert_eq!(history[1].detail.hosts, Some(2));
         assert_eq!(history[1].error, None);
     }
 
@@ -1707,11 +1705,14 @@ mod concurrency_tests {
             removed: vec!["a".to_string()],
         };
         assert_eq!(second.changes.as_ref(), Some(&expected));
-        assert_eq!(health.history("src")[0].changes.as_ref(), Some(&expected));
+        assert_eq!(
+            health.history("src")[0].detail.changes.as_ref(),
+            Some(&expected)
+        );
 
         let third = sync_with(&cache, &connector, &health, SyncScope::Full).await;
         assert_eq!(third.changes, None, "the same hosts are no change");
-        assert_eq!(health.history("src")[0].changes, None);
+        assert_eq!(health.history("src")[0].detail.changes, None);
     }
 
     // A host sync is compared like any other, and only what it covers can
@@ -1757,7 +1758,7 @@ mod concurrency_tests {
         .await;
         assert!(!failed.success());
         assert_eq!(failed.changes, None);
-        assert_eq!(health.history("src")[0].changes, None);
+        assert_eq!(health.history("src")[0].detail.changes, None);
     }
 
     // A full sync is the whole inventory: `b`, named only in its group, is a

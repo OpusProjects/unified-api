@@ -376,7 +376,7 @@ async fn a_refresh_that_outlasts_its_budget_serves_the_cached_data() {
     assert_eq!(history.len(), 1, "history was {:?}", history);
     let run = &history[0];
     assert_eq!(run.trigger, RunTrigger::Refresh);
-    assert_eq!(run.scope.as_deref(), Some("host:h1.example"));
+    assert_eq!(run.detail.scope.as_deref(), Some("host:h1.example"));
     assert!(
         run.error
             .as_deref()
@@ -385,7 +385,7 @@ async fn a_refresh_that_outlasts_its_budget_serves_the_cached_data() {
         run
     );
     assert!(run.duration_ms >= 1000, "duration was {}", run.duration_ms);
-    assert_eq!(run.hosts, None);
+    assert_eq!(run.detail.hosts, None);
     let health = state.sync_health.get("src-count").expect("health recorded");
     assert_eq!(health.consecutive_failures, 1);
 }

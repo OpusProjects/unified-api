@@ -74,7 +74,7 @@ pub async fn list_enrichers(
             script_path: enricher.script_path.clone(),
             sync_interval_seconds: enricher.sync_interval_seconds,
             target_ready: state.cache.get(&enricher.target_id).is_some(),
-            sync_health: state.enrich_health.get(id).map(Into::into),
+            sync_health: state.enrich_health.get(id),
         })
         .collect();
 

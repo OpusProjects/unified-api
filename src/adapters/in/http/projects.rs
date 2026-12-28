@@ -135,7 +135,7 @@ pub async fn list_projects(
                 endpoints: users_of(&config.endpoints, id, |e| e.project_id.as_deref()),
                 enrichers: users_of(&config.enrichers, id, |e| e.project_id.as_deref()),
             },
-            sync_health: state.project_health.get(id).map(Into::into),
+            sync_health: state.project_health.get(id),
             history: state
                 .project_health
                 .history(id)

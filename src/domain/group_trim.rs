@@ -10,6 +10,9 @@ use std::collections::{HashMap, HashSet};
 // - every group with a kept group among its children, so a page still says
 //   which parents its groups sit under (walked to a fixpoint: a grandparent is
 //   kept through its kept child);
+// - `all`, on a page that has a host. It means every host whether or not it
+//   lists them, so it is often written with nothing but vars, and those are
+//   the vars of every host on the page;
 //
 // and cuts each kept group's `children` to groups that were kept. Group vars
 // are the caller's business: this only decides membership.
@@ -41,6 +44,15 @@ where
                     children: Vec::new(),
                 },
             );
+        }
+    }
+
+    if !page.is_empty() {
+        for (name, _, _) in all.iter().filter(|(name, _, _)| *name == "all") {
+            kept.entry(name).or_insert_with(|| Trimmed {
+                hosts: Vec::new(),
+                children: Vec::new(),
+            });
         }
     }
 
@@ -139,8 +151,25 @@ mod tests {
     fn an_empty_page_keeps_no_groups() {
         let hosts = owned(&["a"]);
         let none: Vec<String> = Vec::new();
-        let out = matching([("g", hosts.as_slice(), none.as_slice())], &HashSet::new());
-        assert!(out.is_empty());
+        let groups = [
+            ("g", hosts.as_slice(), none.as_slice()),
+            ("all", none.as_slice(), none.as_slice()),
+        ];
+        assert!(matching(groups, &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn all_stays_even_when_it_names_nobody() {
+        let hosts = owned(&["a"]);
+        let none: Vec<String> = Vec::new();
+        let groups = [
+            ("g", hosts.as_slice(), none.as_slice()),
+            ("all", none.as_slice(), none.as_slice()),
+            ("declared", none.as_slice(), none.as_slice()),
+        ];
+        let out = matching(groups, &HashSet::from(["a"]));
+        assert!(out.contains_key("g") && out.contains_key("all"));
+        assert!(!out.contains_key("declared"));
     }
 
     #[test]

@@ -2514,7 +2514,8 @@ fn app_with_nested_data() -> axum::Router {
             "grp_a": {"hosts": ["a1.dc", "a2.dc"], "vars": {"mon": {"poller": "p1", "secret": "s"}}},
             "grp_b": {"hosts": ["b1.dc"]},
             "dcs": {"children": ["grp_a", "grp_b"], "vars": {"zone": "north"}},
-            "everything": {"children": ["dcs"]}
+            "everything": {"children": ["dcs"]},
+            "all": {"vars": {"ntp": "ntp.example"}}
         }
     }))
     .unwrap();
@@ -2555,6 +2556,10 @@ async fn dataset_groups_matching_keeps_the_pages_groups_and_their_parents() {
         groups["everything"]["children"],
         serde_json::json!(["dcs"]),
         "kept through its child"
+    );
+    assert_eq!(
+        groups["all"]["vars"]["ntp"], "ntp.example",
+        "every host is in `all`, listed or not"
     );
     assert!(
         !groups.contains_key("grp_b"),

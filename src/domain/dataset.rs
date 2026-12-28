@@ -63,10 +63,13 @@ impl Dataset {
     // - a group may be the modern object form ({hosts, children, vars}) or the
     //   legacy shorthand: a plain list of hostnames
     // - `all` and `ungrouped` are meta-groups Ansible manages implicitly, so
-    //   they are skipped — but a host listed in them is still a host, kept
-    //   with no variables (nothing else would remember it), and vars set on
-    //   them are reported as a warning, since the Dataset has nowhere to put
-    //   them (their children never are: every group is a child of `all`)
+    //   their membership is skipped — but a host listed in them is still a
+    //   host, kept with no variables (nothing else would remember it)
+    // - vars on `all` are the vars of every host, so `all` is kept as a group
+    //   holding only them: no hosts and no children, which would repeat the
+    //   whole inventory. Without vars it is not kept at all
+    // - vars on `ungrouped` are dropped with a warning: they are for the hosts
+    //   in no group, a membership the Dataset does not record
     // - a host named only in an ordinary group is left to the full sync
     //   (`add_group_members`): what a scoped sync answers about hosts it was
     //   not asked for is not a claim that they have no variables
@@ -137,12 +140,24 @@ impl Dataset {
                     hostvars.entry(host.clone()).or_default();
                 }
                 // These exist implicitly in every Ansible inventory; keeping
-                // them would duplicate membership.
-                if group.vars.as_ref().is_some_and(|v| !v.is_empty()) {
-                    warnings.push(format!(
-                        "meta-group '{}' carries vars that are dropped in the conversion",
-                        name
-                    ));
+                // their members would duplicate membership. The vars of `all`
+                // are another matter: nothing else in the inventory says them.
+                let vars = group.vars.filter(|v| !v.is_empty());
+                if vars.is_some() {
+                    if name == "all" {
+                        groups.insert(
+                            name.clone(),
+                            Group {
+                                vars,
+                                ..Group::default()
+                            },
+                        );
+                    } else {
+                        warnings.push(format!(
+                            "meta-group '{}' carries vars that are dropped in the conversion",
+                            name
+                        ));
+                    }
                 }
                 continue;
             }
@@ -324,13 +339,48 @@ mod tests {
     }
 
     #[test]
-    fn vars_on_a_meta_group_are_said_aloud() {
+    fn the_vars_of_all_are_kept_without_its_members() {
         let raw = serde_json::json!({
             "_meta": {"hostvars": {}},
-            "all": {"vars": {"ntp": "ntp.example"}}
+            "all": {
+                "hosts": ["a"],
+                "children": ["web", "ungrouped"],
+                "vars": {"ntp": "ntp.example"}
+            },
+            "web": {"hosts": ["b"]}
         });
-        let (_, warnings) = Dataset::from_ansible_inventory(raw).unwrap();
-        assert!(warnings.iter().any(|w| w.contains("'all'")), "{warnings:?}");
+        let (dataset, warnings) = Dataset::from_ansible_inventory(raw).unwrap();
+        let all = &dataset.groups["all"];
+        assert_eq!(all.vars.as_ref().unwrap()["ntp"], "ntp.example");
+        // every host and every group is in `all`: listing them says nothing
+        assert!(all.hosts.is_empty() && all.children.is_empty());
+        assert!(dataset.hostvars.contains_key("a"), "still a host");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn an_all_with_empty_vars_is_not_kept() {
+        let raw = serde_json::json!({
+            "_meta": {"hostvars": {}},
+            "all": {"children": ["web"], "vars": {}}
+        });
+        let (dataset, warnings) = Dataset::from_ansible_inventory(raw).unwrap();
+        assert!(dataset.groups.is_empty());
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn vars_on_ungrouped_are_said_aloud() {
+        let raw = serde_json::json!({
+            "_meta": {"hostvars": {}},
+            "ungrouped": {"hosts": ["a"], "vars": {"ntp": "ntp.example"}}
+        });
+        let (dataset, warnings) = Dataset::from_ansible_inventory(raw).unwrap();
+        assert!(dataset.groups.is_empty());
+        assert!(
+            warnings.iter().any(|w| w.contains("'ungrouped'")),
+            "{warnings:?}"
+        );
     }
 
     // `ansible-inventory --list` leaves a host with no variables out of

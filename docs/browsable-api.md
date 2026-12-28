@@ -210,9 +210,10 @@ Two details the data shapes force:
   requests. JSON consumers do not care; a table whose rows reshuffle on every
   refresh is unusable. The HTML layer sorts by key, always. (View responses
   already sort groups — `BTreeMap` — but not hostvars.)
-- **`all` and `ungrouped` do not exist.** They are stripped during ingestion as
-  Ansible meta-groups (`domain/dataset.rs:32`). The group tree renders what is
-  there and does not synthesise a root.
+- **`all` is there only when it says something.** A script's `all` is kept for
+  its vars, with no hosts or children, and its `ungrouped` is stripped
+  (`Dataset::from_ansible_inventory`). The group tree renders what is there and
+  does not synthesise a root.
 
 One asymmetry to render honestly: on a source, a `?host=` that matches nothing
 is an empty result; on a view, a named host no member claims is a `404`

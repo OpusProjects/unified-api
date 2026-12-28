@@ -312,7 +312,8 @@ fn merge_and_filter(
     //
     // That is `groups=all`. A caller that reads rows rather than an inventory
     // asks for less: `none` for no groups, `matching` for the ones its hosts are
-    // in, where a group with no returned host goes whatever it carries.
+    // in, where a group with no returned host goes whatever it carries. Every
+    // host is in `all`, so that one stays with its vars.
     match groups_setting {
         GroupsSetting::All => {}
         GroupsSetting::Omit => return (hostvars, HashMap::new()),
@@ -806,6 +807,28 @@ mod tests {
         assert_eq!(out["prod"]["children"], serde_json::json!(["web"]));
         assert!(out.get("lab").is_none());
         assert!(out.get("declared").is_none());
+    }
+
+    #[test]
+    fn groups_matching_keeps_the_vars_of_all() {
+        let datasets = HashMap::from([(
+            "src-a".to_string(),
+            dataset(
+                serde_json::json!({ "web01": {} }),
+                serde_json::json!({
+                    "all": { "vars": { "ntp": "ntp.example" } },
+                    "web": { "hosts": ["web01"] }
+                }),
+            ),
+        )]);
+        let out = render(&datasets, serde_json::json!({ "groups": "matching" }));
+        assert_eq!(out["all"]["vars"]["ntp"], "ntp.example");
+        // no host, no groups: `all` included
+        let out = render(
+            &datasets,
+            serde_json::json!({ "groups": "matching", "host": "nobody" }),
+        );
+        assert!(out.get("all").is_none());
     }
 
     #[test]

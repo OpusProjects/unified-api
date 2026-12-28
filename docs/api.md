@@ -373,7 +373,8 @@ a large source the lists are most of a narrow read:
 - `matching`: only the groups a returned host is in, each cut to the returned
   hosts, plus every group that has a kept group among its children (walked
   up, so grandparents stay), with `children` cut to kept groups. Group vars are
-  kept as they are (minus `exclude_fields`).
+  kept as they are (minus `exclude_fields`). `all` stays too: every host is in it,
+  listed or not, and its vars are theirs.
 - `none`: no `groups` key at all.
 - With `group=`, only those groups are candidates, as before.
 

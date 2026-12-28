@@ -67,16 +67,39 @@ covers both:
 | `fields` | Keep only these hostvars (comma-separated) on every host; group vars are untouched. csv: the columns, in this order, after the leading `host` column; default every hostvar name seen, sorted |
 | `exclude_fields` | Drop these hostvars (comma-separated) from every host **and every group** — a name left on a group would otherwise reach its members when the consumer resolves the inventory |
 | `groups` | How much group membership comes back: `all` (default), `matching` (only the groups of the returned hosts, and their parents) or `none` (no groups; on `json`, no `groups` key). Same values as [on the dataset route](api.md#how-much-group-membership-groups). csv has no groups, so it changes nothing there |
+| `inherit` | `true`: a host's `fields` include what its groups say — see [Reading group vars per host](#reading-group-vars-per-host). Needs `fields`. Default `false` |
 
 `groups=none` is for a consumer that reads the hostvars. Ansible learns its hosts
 from the groups, so leave it out of an inventory source.
 
 `host`, `group` and `filter` are ANDed. A builtin understands exactly these
-six: any other key in its `config:` fails the load naming the key, and a name
+seven: any other key in its `config:` fails the load naming the key, and a name
 from before 0.32 (`filter_os`, `filter_datacenter`, `filter_group`, `columns`,
 `exclude_vars`) is answered with what it is called now — at load in a
 `config:`, and with a `400` in a request. A malformed static `filter` fails the
 load too.
+
+### Reading group vars per host
+
+A group's vars stay on the group, and Ansible resolves them. A consumer that
+wants a row per host asks for them with `inherit=true`:
+
+```bash
+curl 'localhost:8182/api/v1/endpoints/ep-search?fields=os,service_level,owner&inherit=true&groups=none'
+```
+
+- Each name in `fields` comes from the host, else from its deepest group that
+  has it, else from `all`. At one depth the last group by name wins, as in Ansible.
+- The groups are the merged ones: one source can say who is in a group and
+  another what it means.
+- `filter` reads inherited vars too, whether or not `fields` returns them.
+- `exclude_fields` still applies: an excluded name isn't inherited back.
+- A dotted name inherits its top-level var whole. A host with its own `monitor`
+  answers `monitor.name` from that one alone.
+- `fields` is required (`400` without it): copying every group var onto every
+  host multiplies the size of an inventory.
+- Templates (`{{ ... }}`) come back as written, and `ansible_group_priority` is
+  not read.
 
 ### Filtering by hostvars
 

@@ -96,6 +96,11 @@ impl HostFilter {
         self.patterns.is_empty() && self.conditions.is_empty()
     }
 
+    // The hostvars the conditions read, as written (a key may be a dotted path)
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.conditions.iter().map(|c| c.key.as_str())
+    }
+
     pub fn matches(&self, host: &str, vars: &HostVars) -> bool {
         if !self.patterns.is_empty() {
             let name = host.to_lowercase();

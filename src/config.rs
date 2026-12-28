@@ -5,7 +5,9 @@ use std::path::Path;
 use crate::domain::api_key::{ApiKeyDef, ApiKeyRole};
 use crate::domain::connector::Connector;
 use crate::domain::credential::{Credential, CredentialRules};
-use crate::domain::endpoint::{BUILTIN_SETTINGS, GroupsSetting, OutputEndpoint, renamed_setting};
+use crate::domain::endpoint::{
+    BUILTIN_SETTINGS, GroupsSetting, OutputEndpoint, parse_inherit, renamed_setting,
+};
 use crate::domain::enricher::Enricher;
 use crate::domain::host::{GroupDef, HostDef};
 use crate::domain::host_filter::HostFilter;
@@ -589,6 +591,15 @@ impl AppConfig {
                     .map(String::as_str)
                     .unwrap_or("");
                 if let Err(e) = GroupsSetting::parse(groups) {
+                    errors.push(format!("Endpoint '{}' config: {}", id, e));
+                }
+                // Without `fields` here it is still good: a request may name them.
+                let inherit = endpoint
+                    .config
+                    .get("inherit")
+                    .map(String::as_str)
+                    .unwrap_or("");
+                if let Err(e) = parse_inherit(inherit) {
                     errors.push(format!("Endpoint '{}' config: {}", id, e));
                 }
             }
@@ -1886,10 +1897,10 @@ mod tests {
         .unwrap();
         fs::write(
             dir.path().join("endpoints.yaml"),
-            "endpoints:\n  - name: ep-ok\n    description: \"Ok\"\n    output: json\n    config:\n      host: \"*.aa1.pqe\"\n      group: \"linux\"\n      filter: \"os=OracleLinux\"\n      fields: \"os\"\n      exclude_fields: \"secret\"\n      groups: \"matching\"\n",
+            "endpoints:\n  - name: ep-ok\n    description: \"Ok\"\n    output: json\n    config:\n      host: \"*.aa1.pqe\"\n      group: \"linux\"\n      filter: \"os=OracleLinux\"\n      fields: \"os\"\n      exclude_fields: \"secret\"\n      groups: \"matching\"\n      inherit: \"true\"\n",
         )
         .unwrap();
-        load_config(dir.path().to_str().unwrap()).expect("the six shared settings must validate");
+        load_config(dir.path().to_str().unwrap()).expect("the seven shared settings must validate");
 
         // A name from before 0.32 fails naming what it is called now; an
         // unknown key fails listing what a builtin understands.
@@ -1908,7 +1919,7 @@ mod tests {
         );
         assert!(
             err.contains(
-                "'colour' (a builtin understands: host, group, filter, fields, exclude_fields, groups)"
+                "'colour' (a builtin understands: host, group, filter, fields, exclude_fields, groups, inherit)"
             ),
             "{err}"
         );
@@ -1916,7 +1927,7 @@ mod tests {
         // A malformed static filter or groups fails the load, not every render.
         fs::write(
             dir.path().join("endpoints.yaml"),
-            "endpoints:\n  - name: ep-bad\n    description: \"Bad\"\n    output: csv\n    config:\n      filter: \"os\"\n      groups: \"some\"\n",
+            "endpoints:\n  - name: ep-bad\n    description: \"Bad\"\n    output: csv\n    config:\n      filter: \"os\"\n      groups: \"some\"\n      inherit: \"yes\"\n",
         )
         .unwrap();
         let err = load_config(dir.path().to_str().unwrap())
@@ -1929,6 +1940,10 @@ mod tests {
         );
         assert!(
             err.contains("'groups' must be all, matching or none, got 'some'"),
+            "{err}"
+        );
+        assert!(
+            err.contains("'inherit' must be true or false, got 'yes'"),
             "{err}"
         );
     }

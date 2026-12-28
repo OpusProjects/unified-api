@@ -1,5 +1,8 @@
 .helpcontext
 
+# Values of a local deployment (.env.example has the names)
+.env
+
 
 # Added by cargo
 

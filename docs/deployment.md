@@ -355,8 +355,9 @@ secrets out of the command line.)
 
 The compose file is a real, CI-linted file rather than a block to copy from
 this page: [`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml).
-Put your `config/` directory, `.env` (the env table above; chmod 600,
-gitignored) and `secrets/` next to it and `docker compose up -d`. Pin the
+Put your `config/` directory, `.env` (the env table above, copied from
+[`.env.example`](../.env.example); chmod 600, gitignored) and `secrets/` next
+to it and `docker compose up -d`. Pin the
 image tag to the release you deploy.
 
 ### Kubernetes

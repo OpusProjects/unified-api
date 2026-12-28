@@ -1,26 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { credentials, mockApi } from "./fixtures/api";
+import { PAGES } from "./fixtures/pages";
 
 // Every section opens on its own heading, with no error thrown on the way:
 // the cheapest check that a refactor did not break a route or an import.
-const PAGES: [string, string][] = [
-  ["/", "Overview"],
-  ["/sources", "Sources"],
-  ["/sources/src-alpha", "src-alpha"],
-  ["/connectors", "Connectors"],
-  ["/connectors/inventory", "inventory"],
-  ["/connectors/remote", "remote"],
-  ["/endpoints", "Endpoints"],
-  ["/endpoints/ep-all", "ep-all"],
-  ["/projects", "Projects"],
-  ["/projects/prj-inventory", "prj-inventory"],
-  ["/credentials", "Credentials"],
-  ["/credentials/cred-inventory", "cred-inventory"],
-  ["/topology", "Topology"],
-  ["/metrics", "Metrics"],
-  ["/config", "Configuration"],
-];
-
 for (const [path, heading] of PAGES) {
   test(`${path} opens`, async ({ page }) => {
     const errors: string[] = [];

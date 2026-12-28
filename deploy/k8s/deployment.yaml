@@ -30,8 +30,20 @@ spec:
       labels:
         app: unified-api
     spec:
+      # Set it to true if a `vault` credential signs in with kubernetes_role:
+      # that is the only thing here that needs the token of the service account.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        # The user of the image, by number: Kubernetes can't tell from a name
+        # that it is not root, and refuses to start it
+        runAsUser: 999
+        runAsGroup: 999
+        # Lets that user write to the volume and read the secret files
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: unified-api
           image: ghcr.io/opusprojects/unified-api:0.39.0 # x-release-please-version
@@ -45,6 +57,13 @@ spec:
           envFrom:
             - secretRef:
                 name: unified-api-env
+          # Only the volume and /tmp can be written: keep projects.dir and
+          # cache.persistence.path on the volume
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           # The listener binds before the boot project clones (0.14+), so
           # startup is quick even with unreachable git remotes; /readyz stays
           # red until the first source has synced.
@@ -74,6 +93,8 @@ spec:
               readOnly: true
             - name: state
               mountPath: /var/lib/unified-api
+            - name: tmp
+              mountPath: /tmp
             - name: fleet-ssh
               mountPath: /run/secrets/fleet-ssh
               readOnly: true
@@ -88,13 +109,16 @@ spec:
         - name: state
           persistentVolumeClaim:
             claimName: unified-api-state
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
         - name: fleet-ssh
           secret:
             secretName: unified-api-secrets
             items:
               - key: ssh-private-key
                 path: id_ed25519
-                mode: 256 # 0400 — the key is read-only for the app user
+                mode: 256 # 0400: nobody can write it, and fsGroup lets the app read it
         - name: gitlab
           secret:
             secretName: unified-api-secrets

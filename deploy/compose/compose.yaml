@@ -20,5 +20,12 @@ services:
       - state:/var/lib/unified-api
       - ./secrets/id_ed25519:/run/secrets/fleet-ssh/id_ed25519:ro
       - ./secrets/gitlab.json:/run/secrets/gitlab.json:ro
+    # Only the volume and /tmp can be written: keep projects.dir and
+    # cache.persistence.path on the volume
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 volumes:
   state:

@@ -305,12 +305,14 @@ async fn ansible_format_output_is_converted_to_dataset() {
         dataset.hostvars["motoko.section9.net"]["ansible_host"],
         "10.9.1.1"
     );
-    // groups from top-level keys — object form and legacy list form,
-    // with the implicit all/ungrouped meta-groups skipped
-    assert_eq!(dataset.groups.len(), 2);
+    // groups from top-level keys — object form and legacy list form
+    assert_eq!(dataset.groups.len(), 3);
     assert_eq!(dataset.groups["section9"].hosts.len(), 2);
     assert_eq!(dataset.groups["legacy"].hosts, vec!["motoko.section9.net"]);
-    assert!(!dataset.groups.contains_key("all"));
+    // the implicit `ungrouped` is skipped, and `all` is there for its vars
+    let all = &dataset.groups["all"];
+    assert_eq!(all.vars.as_ref().unwrap()["timezone"], "UTC");
+    assert!(all.hosts.is_empty() && all.children.is_empty());
     assert!(!dataset.groups.contains_key("ungrouped"));
 }
 

@@ -22,7 +22,10 @@ print(
                     "batou.section9.net": {"ansible_host": "10.9.1.2", "os": "OracleLinux"},
                 }
             },
-            "all": {"children": ["section9", "legacy", "ungrouped"]},
+            "all": {
+                "children": ["section9", "legacy", "ungrouped"],
+                "vars": {"timezone": "UTC"},
+            },
             "ungrouped": {"hosts": []},
             "section9": {
                 "hosts": ["motoko.section9.net", "batou.section9.net"],

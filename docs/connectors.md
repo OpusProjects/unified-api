@@ -326,7 +326,8 @@ It is converted to the [Dataset](#the-dataset-shape):
   group sync leaves such a host as the cache has it: an answer about hosts it
   was not asked for is not a claim that they have no variables.
 - The implicit meta-groups `all` and `ungrouped` are skipped, but their hosts
-  are kept; `vars` on them have no Dataset equivalent, and a warning says so.
+  are kept. `vars` on `all` are kept too, on a group `all` that lists no hosts
+  and no children; `vars` on `ungrouped` are dropped, and a warning says so.
 - A key a group does not take beside `hosts`, `children` or `vars` (a
   `description`) is ignored with a warning, as Ansible ignores it.
 - Malformed input is an **error that fails the sync**, naming the offending

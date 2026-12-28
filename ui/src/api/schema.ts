@@ -2765,6 +2765,12 @@ export interface operations {
          */
         groups?: components["schemas"]["GroupsMode"] | null;
         /**
+         * @description `true`: `fields` and `filter` also read what a host's groups say, as
+         *     Ansible resolves it (the host's own var, then its deepest group, then
+         *     `all`). Needs `fields`: a 400 without it
+         */
+        inherit?: boolean | null;
+        /**
          * @description Bring the requested hosts up to date before answering, if the source's
          *     TTL says they are stale. Requires `host` and a source configured with
          *     `allow_on_demand_refresh`. A refresh that fails does not fail the read:
@@ -2924,6 +2930,8 @@ export interface operations {
          *     (`;`-separated, dotted keys walk into objects: `monitor.status=UP`)
          */
         filter?: string | null;
+        /** @description `true`: `filter` also reads what a host's groups say, as on /dataset */
+        inherit?: boolean | null;
       };
       header?: never;
       path: {

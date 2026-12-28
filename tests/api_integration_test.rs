@@ -2513,7 +2513,7 @@ fn app_with_nested_data() -> axum::Router {
         "groups": {
             "grp_a": {"hosts": ["a1.dc", "a2.dc"], "vars": {"mon": {"poller": "p1", "secret": "s"}}},
             "grp_b": {"hosts": ["b1.dc"]},
-            "dcs": {"children": ["grp_a", "grp_b"]},
+            "dcs": {"children": ["grp_a", "grp_b"], "vars": {"zone": "north"}},
             "everything": {"children": ["dcs"]}
         }
     }))
@@ -2587,6 +2587,76 @@ async fn dataset_groups_default_is_all_and_none_drops_the_key() {
         StatusCode::BAD_REQUEST,
         "an unknown mode is refused"
     );
+}
+
+#[tokio::test]
+async fn dataset_inherit_reads_group_vars_into_the_named_fields() {
+    let base = "/api/v1/sources/src-nested/dataset";
+    // b1.dc has its own `mon`; `zone` is on `dcs`, two levels above the hosts
+    let (status, json) = get_json(&format!(
+        "{base}?fields=os,zone&inherit=true&groups=none&host=a1.dc"
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        json["hostvars"]["a1.dc"],
+        serde_json::json!({"os": "linux", "zone": "north"})
+    );
+
+    // the filter reads it too, before paging, and excluding it wins
+    let (_, json) = get_json(&format!(
+        "{base}?fields=os,zone&exclude_fields=zone&inherit=true&filter=zone=north&limit=1"
+    ))
+    .await;
+    assert_eq!(json["total_hosts"], 3);
+    assert_eq!(
+        json["hostvars"]["a1.dc"],
+        serde_json::json!({"os": "linux"})
+    );
+
+    // off unless asked, and `false` is the parameter left out
+    let (_, json) = get_json(&format!("{base}?fields=os,zone&host=a1.dc")).await;
+    assert!(json["hostvars"]["a1.dc"].get("zone").is_none());
+    let (_, plain) = get_json(base).await;
+    let (_, off) = get_json(&format!("{base}?inherit=false")).await;
+    assert_eq!(plain, off);
+}
+
+#[tokio::test]
+async fn dataset_inherit_needs_fields_and_a_boolean() {
+    for query in [
+        "inherit=true",
+        "inherit=true&fields=",
+        "inherit=yes&fields=os",
+    ] {
+        let (status, _) = get_json(&format!("/api/v1/sources/src-nested/dataset?{query}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn an_inheriting_read_has_its_own_etag() {
+    let etag = |query: &'static str| async move {
+        let request = Request::builder()
+            .uri(format!("/api/v1/sources/src-nested/dataset?{query}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = app_with_nested_data().oneshot(request).await.unwrap();
+        response.headers()["etag"].clone()
+    };
+    assert_ne!(
+        etag("fields=zone").await,
+        etag("fields=zone&inherit=true").await
+    );
+}
+
+#[tokio::test]
+async fn the_host_list_filters_by_inherited_vars() {
+    let base = "/api/v1/sources/src-nested/hosts?filter=zone=north";
+    let (_, json) = get_json(base).await;
+    assert_eq!(json["total_hosts"], 0);
+    let (_, json) = get_json(&format!("{base}&inherit=true")).await;
+    assert_eq!(json["total_hosts"], 3);
 }
 
 #[tokio::test]

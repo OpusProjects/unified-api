@@ -6,7 +6,8 @@ apply files instead of copy-pasting from prose, and so CI can validate them
 (`docker compose config -q` and kubeconform run on every PR).
 
 - `compose/compose.yaml` — the single-host docker compose deployment. Put your
-  `config/` directory, `.env` and `secrets/` next to it and `docker compose up -d`.
+  `config/` directory, `.env` (copied from [`.env.example`](../.env.example)) and
+  `secrets/` next to it and `docker compose up -d`.
 - `k8s/` — a complete Deployment (probes, non-root, resources), Service and
   PVC; `kubectl apply -k deploy/k8s/`. You supply the named ConfigMap and
   Secrets:

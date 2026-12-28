@@ -46,15 +46,15 @@ serde-saphyr = "3"       # pure-Rust YAML reader (no unsafe-libyaml); we only ev
 # configuration folder with its API, the start of the log, running scripts
 # with their Python environments, and the metrics every service has. See its
 # docs/development.md for building against a local checkout.
-secrets-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-auth-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-git-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-web-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-config-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-logs-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-connectors-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-projects-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
-metrics-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.7.0" }
+secrets-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+auth-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+git-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+web-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+config-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+logs-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+connectors-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+projects-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+metrics-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 utoipa = { version = "6", features = ["axum_extras"] }

@@ -10,7 +10,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::domain::dataset::{Dataset, Group, HostVars};
-use crate::domain::endpoint::{BUILTIN_SETTINGS, EndpointLimit, renamed_setting};
+use crate::domain::endpoint::{BUILTIN_SETTINGS, EndpointLimit, GroupsSetting, renamed_setting};
+use crate::domain::group_trim;
 use crate::domain::host_filter::HostFilter;
 use crate::domain::var_path::{self, VarSelect};
 
@@ -92,6 +93,7 @@ fn setting(params: &serde_json::Value, config: &HashMap<String, String>, key: &s
 //     and the caller would get the whole inventory where it asked for a slice)
 //   - a setting that is not a string (`filter` may also be a list of them)
 //   - a malformed `filter` condition
+//   - a `groups` that is none of its three values
 pub fn check_params(
     config: &HashMap<String, String>,
     params: &serde_json::Value,
@@ -112,6 +114,7 @@ pub fn check_params(
             }
         }
     }
+    GroupsSetting::parse(&setting(params, config, "groups"))?;
     host_filter(config, params).map(|_| ())
 }
 
@@ -170,6 +173,10 @@ fn merge_and_filter(
     // that skipped validation), the render fails closed: an empty inventory,
     // never an unfiltered one.
     let Ok(host_filter) = host_filter(config, params) else {
+        return (HashMap::new(), HashMap::new());
+    };
+    // Validated in the same place, and closed the same way.
+    let Ok(groups_setting) = GroupsSetting::parse(&setting(params, config, "groups")) else {
         return (HashMap::new(), HashMap::new());
     };
 
@@ -268,6 +275,18 @@ fn merge_and_filter(
     // group, and a dropped group had no vars and no children to lose, so the
     // inventory is unchanged by it — documented in docs/endpoints.md for the
     // consumers that walk the tree by name instead of by key.
+    //
+    // That is `groups=all`. A caller that reads rows rather than an inventory
+    // asks for less: `none` for no groups, `matching` for the ones its hosts are
+    // in, where a group with no returned host goes whatever it carries.
+    match groups_setting {
+        GroupsSetting::All => {}
+        GroupsSetting::Omit => return (hostvars, HashMap::new()),
+        GroupsSetting::Matching => {
+            let groups = matching_groups(groups, &hostvars);
+            return (hostvars, groups);
+        }
+    }
     let survivors: HashSet<&String> = hostvars.keys().collect();
     groups.retain(|_, group| {
         let named_hosts = !group.hosts.is_empty();
@@ -280,6 +299,45 @@ fn merge_and_filter(
     });
 
     (hostvars, groups)
+}
+
+// `groups=matching`: the groups of the surviving hosts and their parents, with
+// both member lists cut to what is returned (see domain::group_trim).
+fn matching_groups(
+    mut groups: HashMap<String, Group>,
+    hostvars: &HashMap<String, HostVars>,
+) -> HashMap<String, Group> {
+    let page: HashSet<&str> = hostvars.keys().map(String::as_str).collect();
+    // Owned names, so the borrow of `groups` ends before they are moved out.
+    let kept: Vec<(String, Vec<String>, Vec<String>)> = group_trim::matching(
+        groups
+            .iter()
+            .map(|(name, g)| (name.as_str(), g.hosts.as_slice(), g.children.as_slice())),
+        &page,
+    )
+    .into_iter()
+    .map(|(name, trimmed)| {
+        let owned = |names: Vec<&str>| names.into_iter().map(str::to_string).collect();
+        (
+            name.to_string(),
+            owned(trimmed.hosts),
+            owned(trimmed.children),
+        )
+    })
+    .collect();
+    kept.into_iter()
+        .filter_map(|(name, hosts, children)| {
+            let vars = groups.remove(&name)?.vars;
+            Some((
+                name,
+                Group {
+                    hosts,
+                    children,
+                    vars,
+                },
+            ))
+        })
+        .collect()
 }
 
 // How many hosts and groups a call with no parameters of its own returns:
@@ -315,6 +373,9 @@ pub fn render_ansible(
 ) -> String {
     let (hostvars, groups) = merge_and_filter(datasets, config, params);
 
+    // `groups=none` leaves `_meta` alone. Ansible itself learns the hosts from
+    // the groups, so that is for a consumer that reads the hostvars.
+    //
     // Emit the Ansible dynamic-inventory shape deterministically (sorted keys
     // and lists) so identical inventory renders byte-for-byte identically.
     let mut inventory = serde_json::Map::new();
@@ -366,11 +427,14 @@ pub fn render_json(
     // `json!` moves the maps into serde_json::Value, whose object type keeps
     // its keys sorted (a BTreeMap underneath), so identical inventory renders
     // byte-for-byte identically — same guarantee as the other builtins.
-    serde_json::to_string_pretty(&serde_json::json!({
-        "hostvars": hostvars,
-        "groups": groups,
-    }))
-    .expect("the dataset is plain JSON values and cannot fail to serialize")
+    let mut rendered = serde_json::json!({ "hostvars": hostvars });
+    // `groups=none` means no key at all, as on the dataset route: an empty map
+    // would read as "these hosts are in no group".
+    if GroupsSetting::parse(&setting(params, config, "groups")) != Ok(GroupsSetting::Omit) {
+        rendered["groups"] = serde_json::json!(groups);
+    }
+    serde_json::to_string_pretty(&rendered)
+        .expect("the dataset is plain JSON values and cannot fail to serialize")
 }
 
 // Quote a CSV field per RFC 4180: only when it contains a comma, a quote or a
@@ -677,6 +741,72 @@ mod tests {
             inv["web"]["vars"],
             serde_json::json!({"os": "l", "ntp": "n"})
         );
+    }
+
+    // web01 is in `web`, which sits under `prod`; `lab` has another host and
+    // `declared` only says what a group means.
+    fn nested_groups() -> HashMap<String, Arc<Dataset>> {
+        HashMap::from([(
+            "src-a".to_string(),
+            dataset(
+                serde_json::json!({ "web01": { "os": "linux" }, "lab01": { "os": "bsd" } }),
+                serde_json::json!({
+                    "web": { "hosts": ["web01"], "vars": { "tier": "front" } },
+                    "prod": { "children": ["web", "lab"] },
+                    "lab": { "hosts": ["lab01"] },
+                    "declared": { "vars": { "x": 1 } }
+                }),
+            ),
+        )])
+    }
+
+    #[test]
+    fn groups_matching_keeps_the_groups_of_the_hosts_and_their_parents() {
+        let out = render(
+            &nested_groups(),
+            serde_json::json!({ "host": "web01", "groups": "matching" }),
+        );
+        assert_eq!(out["web"]["hosts"], serde_json::json!(["web01"]));
+        assert_eq!(out["web"]["vars"]["tier"], "front");
+        // the parent stays, and names only the child that came with it
+        assert_eq!(out["prod"]["children"], serde_json::json!(["web"]));
+        assert!(out.get("lab").is_none());
+        assert!(out.get("declared").is_none());
+    }
+
+    #[test]
+    fn groups_none_returns_the_hosts_alone() {
+        let config = HashMap::from([("groups".to_string(), "none".to_string())]);
+        let params = serde_json::json!({});
+        let json: serde_json::Value =
+            serde_json::from_str(&render_json(&nested_groups(), &config, &params)).unwrap();
+        assert_eq!(json["hostvars"].as_object().unwrap().len(), 2);
+        assert!(json.get("groups").is_none());
+
+        let ansible = render(&nested_groups(), serde_json::json!({ "groups": "none" }));
+        assert_eq!(ansible.as_object().unwrap().len(), 1, "only _meta");
+        assert_eq!(counts(&nested_groups(), &config), (2, 0));
+    }
+
+    #[test]
+    fn groups_all_is_the_default_and_a_group_still_selects_hosts_without_them() {
+        assert_eq!(
+            render(&nested_groups(), serde_json::json!({})),
+            render(&nested_groups(), serde_json::json!({ "groups": "all" }))
+        );
+        // `group` picks the hosts before `groups` drops the membership
+        let out = render(
+            &nested_groups(),
+            serde_json::json!({ "group": "web", "groups": "none" }),
+        );
+        let hosts = out["_meta"]["hostvars"].as_object().unwrap();
+        assert_eq!(hosts.keys().collect::<Vec<_>>(), ["web01"]);
+    }
+
+    #[test]
+    fn an_unknown_groups_value_is_refused() {
+        let refused = check_params(&HashMap::new(), &serde_json::json!({ "groups": "some" }));
+        assert!(refused.unwrap_err().contains("all, matching or none"));
     }
 
     #[test]

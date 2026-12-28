@@ -137,7 +137,41 @@ impl EndpointLimit {
 //   fields         — keep only these (comma-separated) hostvars on every host;
 //                    csv also takes its column order from it
 //   exclude_fields — drop these (comma-separated) hostvars from every host and group
-pub const BUILTIN_SETTINGS: [&str; 5] = ["host", "group", "filter", "fields", "exclude_fields"];
+//   groups         — how much group membership comes back: see GroupsSetting
+pub const BUILTIN_SETTINGS: [&str; 6] = [
+    "host",
+    "group",
+    "filter",
+    "fields",
+    "exclude_fields",
+    "groups",
+];
+
+// `groups` on a builtin: the same three values as on the dataset route.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GroupsSetting {
+    // Every group the merge produced, minus the ones a filter emptied
+    #[default]
+    All,
+    // Only the groups of the returned hosts, and the parents of those
+    Matching,
+    // No groups at all
+    Omit,
+}
+
+impl GroupsSetting {
+    // An empty value is the setting left out, as for every other one.
+    pub fn parse(raw: &str) -> Result<GroupsSetting, String> {
+        match raw {
+            "" | "all" => Ok(GroupsSetting::All),
+            "matching" => Ok(GroupsSetting::Matching),
+            "none" => Ok(GroupsSetting::Omit),
+            other => Err(format!(
+                "'groups' must be all, matching or none, got '{other}'"
+            )),
+        }
+    }
+}
 
 // What a setting from before 0.32 is called now, for the load-time error that
 // names it. They were renamed, not aliased: one name per meaning.

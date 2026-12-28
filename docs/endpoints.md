@@ -66,9 +66,13 @@ covers both:
 | `filter` | Keep hosts whose hostvars meet **every** condition — see [Filtering by hostvars](#filtering-by-hostvars) |
 | `fields` | Keep only these hostvars (comma-separated) on every host; group vars are untouched. csv: the columns, in this order, after the leading `host` column; default every hostvar name seen, sorted |
 | `exclude_fields` | Drop these hostvars (comma-separated) from every host **and every group** — a name left on a group would otherwise reach its members when the consumer resolves the inventory |
+| `groups` | How much group membership comes back: `all` (default), `matching` (only the groups of the returned hosts, and their parents) or `none` (no groups; on `json`, no `groups` key). Same values as [on the dataset route](api.md#how-much-group-membership-groups). csv has no groups, so it changes nothing there |
+
+`groups=none` is for a consumer that reads the hostvars. Ansible learns its hosts
+from the groups, so leave it out of an inventory source.
 
 `host`, `group` and `filter` are ANDed. A builtin understands exactly these
-five: any other key in its `config:` fails the load naming the key, and a name
+six: any other key in its `config:` fails the load naming the key, and a name
 from before 0.32 (`filter_os`, `filter_datacenter`, `filter_group`, `columns`,
 `exclude_vars`) is answered with what it is called now — at load in a
 `config:`, and with a `400` in a request. A malformed static `filter` fails the

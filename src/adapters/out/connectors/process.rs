@@ -1,10 +1,10 @@
+use connectors_rs::Failure;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use tracing::{debug, warn};
 
-use crate::adapters::out::process_env;
-
+use crate::adapters::out::script::{failure_message, script};
 use crate::domain::dataset::Dataset;
 use crate::ports::connector::{ConnectorError, ConnectorPort, ConnectorResult};
 
@@ -48,66 +48,27 @@ impl ConnectorPort for ProcessConnector {
                 exit_code: None,
             })?;
 
-            // We build the command:
-            // - The script as executable, with its CLI arguments (e.g. --list)
-            // - SOURCE_CONFIG with the configuration as JSON
-            // - CREDENTIAL_* with each credential field
-            // Command::args never goes through a shell, so the arguments are
-            // passed verbatim — no quoting or injection concerns.
-            // The environment is scrubbed (see adapters/out/process_env.rs):
-            // the script sees the passthrough list plus what we inject below,
-            // not the service's API-key secrets or other sources' credentials.
-            let mut cmd = process_env::scrubbed_command(&script_path);
-            if let Some(venv_bin) = config.get(crate::ports::venv::VENV_BIN_CONFIG_KEY) {
-                process_env::apply_venv(&mut cmd, venv_bin);
-            }
-            // Killed if this future is dropped — which is what a timeout
-            // does. Without it `timeout_seconds` bounded only how long WE
-            // waited: the script kept running, so a wedged one got a fresh
-            // copy spawned every interval and none of them ever exited.
-            cmd.kill_on_drop(true);
-            cmd.args(&args);
-            cmd.env("SOURCE_CONFIG", &config_json);
-
-            // We inject each credential as CREDENTIAL_<KEY>=<VALUE>
-            // e.g. CREDENTIAL_USERNAME=admin, CREDENTIAL_PASSWORD=secret
-            let cred_keys: Vec<String> = credentials.keys().cloned().collect();
-            if !cred_keys.is_empty() {
+            // The script gets SOURCE_CONFIG (the configuration as JSON) and each
+            // credential field as CREDENTIAL_<KEY>=<VALUE>, e.g.
+            // CREDENTIAL_USERNAME=admin, CREDENTIAL_PASSWORD=secret
+            if !credentials.is_empty() {
+                let cred_keys: Vec<&String> = credentials.keys().collect();
                 debug!(keys = ?cred_keys, "Injecting credentials");
             }
-            for (key, value) in credentials {
-                cmd.env(format!("CREDENTIAL_{}", key.to_uppercase()), value);
-            }
-
-            // We execute and capture stdout + stderr: what .output() does
-            // (stdin empty, both streams piped, wait for the exit), through
-            // the spawn that rides out a "text file busy".
-            cmd.stdin(std::process::Stdio::null());
-            cmd.stdout(std::process::Stdio::piped());
-            cmd.stderr(std::process::Stdio::piped());
-            let failed = |e: std::io::Error| ConnectorError {
-                message: format!("Failed to execute script '{}': {}", script_path, e),
-                stderr: String::new(),
-                exit_code: None,
-            };
-            let child = process_env::spawn(&mut cmd).await.map_err(failed)?;
-            let output = child.wait_with_output().await.map_err(failed)?;
-
-            // We capture stderr (for logging/errors)
-            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-            // We check the exit code
-            if !output.status.success() {
-                return Err(ConnectorError {
-                    message: format!(
-                        "Script '{}' failed with exit code {:?}",
-                        script_path,
-                        output.status.code()
-                    ),
-                    stderr,
-                    exit_code: output.status.code(),
-                });
-            }
+            let output = script(&script_path, &args, &config)
+                .variable("SOURCE_CONFIG", config_json)
+                .credentials(&credentials)
+                .run()
+                .await
+                .map_err(|e| ConnectorError {
+                    message: failure_message("Script", &script_path, &e),
+                    exit_code: match e.failure {
+                        Failure::Exit(code) => code,
+                        _ => None,
+                    },
+                    stderr: e.stderr,
+                })?;
+            let stderr = output.stderr;
 
             // stdout is Ansible dynamic inventory JSON, converted to a Dataset
             let stdout = String::from_utf8_lossy(&output.stdout);

@@ -2,9 +2,10 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
 
-use crate::adapters::out::process_env;
+use connectors_rs::Failure;
+
+use crate::adapters::out::script::{failure_message, script};
 use crate::domain::dataset::Dataset;
 use crate::ports::enricher::{EnricherError, EnricherPort, EnricherResult};
 
@@ -50,87 +51,20 @@ impl EnricherPort for ProcessEnricher {
 
             // The enricher receives:
             // - SOURCE_CONFIG as env var (same as the connector)
-            // - The current dataset via stdin (JSON)
-            // The environment is scrubbed (see adapters/out/process_env.rs):
-            // the script sees the passthrough list plus what we inject below,
-            // not the service's API-key secrets or the sources' credentials.
-            let mut cmd = process_env::scrubbed_command(&script_path);
-            if let Some(venv_bin) = config.get(crate::ports::venv::VENV_BIN_CONFIG_KEY) {
-                process_env::apply_venv(&mut cmd, venv_bin);
-            }
-            // Killed if this future is dropped — which is what a timeout
-            // does. Without it `timeout_seconds` bounded only how long WE
-            // waited: the script kept running, so a wedged one got a fresh
-            // copy spawned every interval and none of them ever exited.
-            cmd.kill_on_drop(true);
-            cmd.args(&args);
-            cmd.env("SOURCE_CONFIG", &config_json);
-            cmd.stdin(std::process::Stdio::piped());
-            cmd.stdout(std::process::Stdio::piped());
-            cmd.stderr(std::process::Stdio::piped());
-
-            let mut child = process_env::spawn(&mut cmd)
+            // - The current dataset via stdin (JSON). A script that stops
+            //   reading before the end is fine: it needed only part of it.
+            let output = script(&script_path, &args, &config)
+                .variable("SOURCE_CONFIG", config_json)
+                .input(dataset_json)
+                .run()
                 .await
-                .map_err(|e| EnricherError {
-                    message: format!("Failed to execute enricher '{}': {}", script_path, e),
+                .map_err(|e| {
+                    let mut message = failure_message("Enricher", &script_path, &e);
+                    if matches!(e.failure, Failure::Exit(_)) {
+                        message = format!("{message}: {}", e.stderr);
+                    }
+                    EnricherError { message }
                 })?;
-
-            // Hand the dataset over on a task of its own, so the child's stdout
-            // and stderr are drained WHILE we write rather than after.
-            //
-            // Writing it all first deadlocks as soon as the script writes more
-            // than a pipe buffer (64 KiB on Linux) before draining its stdin —
-            // an ordinary verbose script logging progress is enough. It blocks
-            // on a full stderr, we block on a full stdin, and nothing moves
-            // until `timeout_seconds` expires. The dataset is megabytes on a
-            // facts source, so the window is not narrow.
-            let stdin = child.stdin.take();
-            let writer = tokio::spawn(async move {
-                if let Some(mut stdin) = stdin {
-                    stdin.write_all(dataset_json.as_bytes()).await?;
-                }
-                // drop(stdin) closes the pipe — the script knows there's no more input
-                Ok::<(), std::io::Error>(())
-            });
-
-            let output = child.wait_with_output().await.map_err(|e| EnricherError {
-                message: format!("Failed to wait for enricher '{}': {}", script_path, e),
-            })?;
-
-            let stdin_write = writer.await.map_err(|e| EnricherError {
-                message: format!(
-                    "Writing to enricher '{}' stdin panicked: {}",
-                    script_path, e
-                ),
-            })?;
-
-            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-            if !output.status.success() {
-                // The child's own error wins over any stdin problem: its stderr
-                // says why it failed, and a broken pipe is usually just the
-                // consequence of it having exited.
-                return Err(EnricherError {
-                    message: format!(
-                        "Enricher '{}' failed with exit code {:?}: {}",
-                        script_path,
-                        output.status.code(),
-                        stderr
-                    ),
-                });
-            }
-
-            // It succeeded. A broken pipe then means the script stopped reading
-            // before we finished handing the dataset over — legitimate for one
-            // that only needs part of it — so it is not a failure. Anything else
-            // is, and would otherwise be swallowed.
-            if let Err(e) = stdin_write
-                && e.kind() != std::io::ErrorKind::BrokenPipe
-            {
-                return Err(EnricherError {
-                    message: format!("Failed to write to enricher stdin: {}", e),
-                });
-            }
 
             let stdout = String::from_utf8_lossy(&output.stdout);
             let result: Dataset = serde_json::from_str(&stdout).map_err(|e| EnricherError {

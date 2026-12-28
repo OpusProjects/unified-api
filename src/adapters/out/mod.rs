@@ -8,8 +8,7 @@ pub mod enrichers;
 pub mod git;
 pub mod output;
 pub mod peers;
-// Not a port implementation: the scrubbed-environment Command builder shared
-// by every adapter that spawns a local script.
-pub(crate) mod process_env;
 pub mod python;
+// Not a port implementation: how every adapter that runs a local script starts it.
+pub(crate) mod script;
 pub mod secrets;

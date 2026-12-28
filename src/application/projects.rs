@@ -175,27 +175,7 @@ mod tests {
     use crate::ports::git::{GitError, GitFuture};
     use std::collections::HashMap;
 
-    use crate::ports::venv::{VenvError, VenvFuture};
-
-    // A VenvPort that counts its calls and answers what it is told to.
-    #[derive(Default)]
-    struct StubVenv {
-        calls: std::sync::atomic::AtomicUsize,
-        fail_with: Option<String>,
-    }
-
-    impl VenvPort for StubVenv {
-        fn ensure(&self, _projects_dir: &Path, _project_id: &str) -> VenvFuture<'_> {
-            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let fail_with = self.fail_with.clone();
-            Box::pin(async move {
-                match fail_with {
-                    Some(message) => Err(VenvError { message }),
-                    None => Ok(VenvOutcome::Installed),
-                }
-            })
-        }
-    }
+    use crate::ports::venv::MockVenv;
 
     // A GitPort that answers what it is told to, so the test controls the
     // outcome without a git binary or a network.
@@ -251,7 +231,7 @@ mod tests {
         sync_project(
             &failing,
             &secrets,
-            &StubVenv::default(),
+            &MockVenv::new(),
             &health,
             "prj-a",
             &project(),
@@ -269,7 +249,7 @@ mod tests {
         sync_project(
             &working,
             &secrets,
-            &StubVenv::default(),
+            &MockVenv::new(),
             &health,
             "prj-a",
             &project(),
@@ -317,7 +297,7 @@ mod tests {
         sync_project(
             &git,
             &MockSecrets::new(),
-            &StubVenv::default(),
+            &MockVenv::new(),
             &health,
             "prj-a",
             &project(),
@@ -378,7 +358,7 @@ mod tests {
             at: Arc::new(std::sync::Mutex::new(0)),
         };
         let dir = std::path::PathBuf::from("unused-overlapping");
-        let (secrets, venv, project) = (MockSecrets::new(), StubVenv::default(), project());
+        let (secrets, venv, project) = (MockSecrets::new(), MockVenv::new(), project());
         let pull = |trigger| {
             sync_project(
                 &git,
@@ -422,7 +402,7 @@ mod tests {
         sync_project(
             &HungGit,
             &secrets,
-            &StubVenv::default(),
+            &MockVenv::new(),
             &health,
             "prj-a",
             &project,
@@ -457,7 +437,7 @@ mod tests {
         sync_project(
             &git,
             &secrets,
-            &StubVenv::default(),
+            &MockVenv::new(),
             &health,
             "prj-a",
             &project,
@@ -480,7 +460,7 @@ mod tests {
     async fn a_project_without_python_venv_never_builds_one() {
         let secrets = MockSecrets::new();
         let health = SyncHealthRegistry::new();
-        let venv = StubVenv::default();
+        let venv = MockVenv::new();
 
         sync_project(
             &StubGit { fail_with: None },
@@ -496,7 +476,7 @@ mod tests {
         .expect("git succeeds");
 
         assert_eq!(
-            venv.calls.load(std::sync::atomic::Ordering::SeqCst),
+            venv.calls(),
             0,
             "python_venv defaults to off: no venv work without the opt-in"
         );
@@ -508,10 +488,7 @@ mod tests {
     async fn a_failing_venv_install_fails_the_sync_and_records_it() {
         let secrets = MockSecrets::new();
         let health = SyncHealthRegistry::new();
-        let venv = StubVenv {
-            fail_with: Some("pip could not find torch==999".to_string()),
-            ..Default::default()
-        };
+        let venv = MockVenv::failing("pip could not find torch==999");
         let project: GitProject = serde_saphyr::from_str(
             "name: Test\ngit_url: \"https://example.com/repo.git\"\npython_venv: true\n",
         )
@@ -530,7 +507,7 @@ mod tests {
         .await
         .expect_err("the venv step fails");
 
-        assert_eq!(venv.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(venv.calls(), 1);
         let recorded = health.get("prj-a").expect("failure recorded");
         assert!(
             recorded

@@ -264,7 +264,9 @@ pub fn create_router(state: Arc<AppState>, api_keys: Arc<ApiKeyRegistry>) -> Rou
     // Request metrics sit inside the compression layer, so the histogram
     // measures handler latency — what the service did — rather than handler
     // plus gzip of the response body.
-    let router = router.layer(middleware::from_fn(http::metrics::track_requests));
+    let router = router.layer(middleware::from_fn(|request, next| {
+        metrics_rs::track_requests("unified_api", request, next)
+    }));
 
     // Gzip responses when the client sends Accept-Encoding: gzip (clients
     // that don't are served identity bytes, unchanged). Inventory JSON

@@ -9,6 +9,7 @@ pub mod group_trim;
 pub mod host;
 pub mod host_changes;
 pub mod host_filter;
+pub mod inherit;
 pub mod ldap;
 pub mod project;
 pub mod source;

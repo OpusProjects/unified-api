@@ -138,14 +138,26 @@ impl EndpointLimit {
 //                    csv also takes its column order from it
 //   exclude_fields — drop these (comma-separated) hostvars from every host and group
 //   groups         — how much group membership comes back: see GroupsSetting
-pub const BUILTIN_SETTINGS: [&str; 6] = [
+//   inherit        — `true`: a host's `fields` include what its groups say
+//                    (domain::inherit)
+pub const BUILTIN_SETTINGS: [&str; 7] = [
     "host",
     "group",
     "filter",
     "fields",
     "exclude_fields",
     "groups",
+    "inherit",
 ];
+
+// An empty value is the setting left out, as for every other one.
+pub fn parse_inherit(raw: &str) -> Result<bool, String> {
+    match raw {
+        "" | "false" => Ok(false),
+        "true" => Ok(true),
+        other => Err(format!("'inherit' must be true or false, got '{other}'")),
+    }
+}
 
 // `groups` on a builtin: the same three values as on the dataset route.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

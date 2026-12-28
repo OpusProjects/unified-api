@@ -10,9 +10,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::domain::dataset::{Dataset, Group, HostVars};
-use crate::domain::endpoint::{BUILTIN_SETTINGS, EndpointLimit, GroupsSetting, renamed_setting};
+use crate::domain::endpoint::{
+    BUILTIN_SETTINGS, EndpointLimit, GroupsSetting, parse_inherit, renamed_setting,
+};
 use crate::domain::group_trim;
 use crate::domain::host_filter::HostFilter;
+use crate::domain::inherit::{GroupRef, Inherited};
 use crate::domain::var_path::{self, VarSelect};
 
 // Apply an endpoint's limit to the datasets it is about to render: a
@@ -94,6 +97,7 @@ fn setting(params: &serde_json::Value, config: &HashMap<String, String>, key: &s
 //   - a setting that is not a string (`filter` may also be a list of them)
 //   - a malformed `filter` condition
 //   - a `groups` that is none of its three values
+//   - `inherit` without `fields`: it would copy every group var onto every host
 pub fn check_params(
     config: &HashMap<String, String>,
     params: &serde_json::Value,
@@ -109,12 +113,16 @@ pub fn check_params(
             }
             let value = &object[key];
             let list = key == "filter" && value.is_array();
-            if BUILTIN_SETTINGS.contains(&key.as_str()) && !value.is_string() && !list {
+            let flag = key == "inherit" && value.is_boolean();
+            if BUILTIN_SETTINGS.contains(&key.as_str()) && !value.is_string() && !list && !flag {
                 return Err(format!("'{key}' must be a string, got {value}"));
             }
         }
     }
     GroupsSetting::parse(&setting(params, config, "groups"))?;
+    if inherit(config, params)? && comma_list(&setting(params, config, "fields")).is_empty() {
+        return Err("'inherit' needs 'fields': name the vars to read from the groups".to_string());
+    }
     host_filter(config, params).map(|_| ())
 }
 
@@ -141,6 +149,15 @@ pub fn host_filter(
             HostFilter::from_conditions(&host, &conditions)
         }
         _ => HostFilter::parse(&host, &setting(params, config, "filter")),
+    }
+}
+
+// `inherit`, from the request or the endpoint's config. A POST body may send a
+// real boolean; a query string and a `config:` carry text.
+fn inherit(config: &HashMap<String, String>, params: &serde_json::Value) -> Result<bool, String> {
+    match params.get("inherit") {
+        Some(serde_json::Value::Bool(value)) => Ok(*value),
+        _ => parse_inherit(&setting(params, config, "inherit")),
     }
 }
 
@@ -177,6 +194,10 @@ fn merge_and_filter(
     };
     // Validated in the same place, and closed the same way.
     let Ok(groups_setting) = GroupsSetting::parse(&setting(params, config, "groups")) else {
+        return (HashMap::new(), HashMap::new());
+    };
+
+    let Ok(inherit) = inherit(config, params) else {
         return (HashMap::new(), HashMap::new());
     };
 
@@ -227,6 +248,24 @@ fn merge_and_filter(
             }
         }
         hostvars.retain(|host, _| allowed.contains(host));
+    }
+    // Read through the groups before `filter`, which may ask for an inherited
+    // var, and on the MERGED groups: one source can say who is in a group and
+    // another what the group means. Each host is left with the requested names
+    // and the ones `filter` reads; `fields` drops the latter below.
+    if inherit && !fields.is_empty() {
+        let inherited = Inherited::resolve(
+            groups.iter().map(|(name, g)| GroupRef {
+                name,
+                hosts: &g.hosts,
+                children: &g.children,
+                vars: g.vars.as_ref(),
+            }),
+            fields.iter().map(String::as_str).chain(host_filter.keys()),
+        );
+        for (host, vars) in &mut hostvars {
+            *vars = inherited.row(host, vars);
+        }
     }
     if !host_filter.is_empty() {
         hostvars.retain(|host, vars| host_filter.matches(host, vars));
@@ -807,6 +846,121 @@ mod tests {
     fn an_unknown_groups_value_is_refused() {
         let refused = check_params(&HashMap::new(), &serde_json::json!({ "groups": "some" }));
         assert!(refused.unwrap_err().contains("all, matching or none"));
+    }
+
+    // `src-a` says who is in the groups, `src-b` what one of them means
+    fn declared_apart() -> HashMap<String, Arc<Dataset>> {
+        HashMap::from([
+            (
+                "src-a".to_string(),
+                dataset(
+                    serde_json::json!({ "web01": { "os": "linux" }, "db01": { "os": "bsd" } }),
+                    serde_json::json!({
+                        "prod": { "hosts": ["web01"], "vars": { "level": "Production" } },
+                        "test": { "hosts": ["db01"], "vars": { "level": "Test" } }
+                    }),
+                ),
+            ),
+            (
+                "src-b".to_string(),
+                dataset(
+                    serde_json::json!({}),
+                    serde_json::json!({ "prod": { "vars": { "owner": "ops", "token": "t" } } }),
+                ),
+            ),
+        ])
+    }
+
+    #[test]
+    fn inherit_reads_group_vars_of_every_source_onto_the_hosts() {
+        let out = render(
+            &declared_apart(),
+            serde_json::json!({ "fields": "os,level,owner", "inherit": "true", "groups": "none" }),
+        );
+        assert_eq!(
+            out,
+            serde_json::json!({ "_meta": { "hostvars": {
+                "web01": { "os": "linux", "level": "Production", "owner": "ops" },
+                "db01": { "os": "bsd", "level": "Test" }
+            } } })
+        );
+    }
+
+    #[test]
+    fn inherit_feeds_the_filter_and_the_csv_columns() {
+        let config = HashMap::from([
+            ("fields".to_string(), "owner".to_string()),
+            ("inherit".to_string(), "true".to_string()),
+        ]);
+        let params = serde_json::json!({ "filter": "level=Production" });
+        // `level` chose the host and, not being in `fields`, stays out
+        assert_eq!(
+            render_csv(&declared_apart(), &config, &params),
+            "host,owner\nweb01,ops\n"
+        );
+    }
+
+    #[test]
+    fn an_excluded_field_is_not_inherited_back() {
+        let out = render(
+            &declared_apart(),
+            serde_json::json!({ "fields": "os,token", "inherit": "true", "exclude_fields": "token" }),
+        );
+        assert_eq!(
+            out["_meta"]["hostvars"]["web01"],
+            serde_json::json!({ "os": "linux" })
+        );
+        assert!(out["prod"]["vars"].get("token").is_none());
+    }
+
+    #[test]
+    fn inherit_stays_inside_the_limit() {
+        let limited = apply_limit(
+            &cmdb_and_vmware(),
+            &EndpointLimit {
+                by_hosts_from_inventory: Some("src-cmdb".to_string()),
+            },
+        );
+        let plain = render(&limited, serde_json::json!({ "fields": "os" }));
+        let inherited = render(
+            &limited,
+            serde_json::json!({ "fields": "os", "inherit": "true" }),
+        );
+        let hosts = |out: &serde_json::Value| -> Vec<String> {
+            out["_meta"]["hostvars"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect()
+        };
+        assert_eq!(hosts(&plain), hosts(&inherited));
+    }
+
+    #[test]
+    fn inherit_is_off_by_default_and_needs_fields() {
+        let out = render(
+            &declared_apart(),
+            serde_json::json!({ "fields": "os,level" }),
+        );
+        assert!(out["_meta"]["hostvars"]["web01"].get("level").is_none());
+
+        let none = HashMap::new();
+        let refused = |params: serde_json::Value| check_params(&none, &params).unwrap_err();
+        assert!(refused(serde_json::json!({ "inherit": "true" })).contains("needs 'fields'"));
+        assert!(
+            refused(serde_json::json!({ "inherit": "yes", "fields": "os" }))
+                .contains("true or false")
+        );
+        // a typed body, and the setting turned off for one request
+        assert!(
+            check_params(
+                &none,
+                &serde_json::json!({ "inherit": true, "fields": "os" })
+            )
+            .is_ok()
+        );
+        assert!(check_params(&none, &serde_json::json!({ "inherit": false })).is_ok());
     }
 
     #[test]

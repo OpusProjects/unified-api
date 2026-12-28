@@ -14,7 +14,9 @@ pub use web_rs::login::{LoginForm, LoginQuery, SessionTtl};
 // The login form for the browsable API.
 //
 // Public routes, outside the key middleware — a page that asks for a credential
-// cannot itself require one. They exist only when the UI is enabled.
+// cannot itself require one. They exist only when the UI is enabled. Signing
+// out and extending a session need nothing of this service, so web-rs mounts
+// those by itself.
 //
 // Two ways in, and neither is a credential store of its own. An API KEY is
 // checked against the same registry and the same constant-time compare a
@@ -101,22 +103,4 @@ pub async fn login_submit(
         form,
     )
     .await
-}
-
-pub async fn logout(
-    axum::Extension(sessions): axum::Extension<Sessions>,
-    headers: axum::http::HeaderMap,
-    form: Result<Form<LoginQuery>, axum::extract::rejection::FormRejection>,
-) -> Response {
-    let next = form.ok().and_then(|Form(f)| f.next);
-    web_rs::login::logout(&site(), &sessions.0, &headers, next)
-}
-
-// POST /api/v1/session/extend: the session's time starts again, for the page
-// that warns before it ends.
-pub async fn extend(
-    axum::Extension(sessions): axum::Extension<Sessions>,
-    headers: axum::http::HeaderMap,
-) -> Response {
-    web_rs::login::extend(&site(), &sessions.0, &headers)
 }

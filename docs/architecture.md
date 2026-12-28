@@ -117,22 +117,25 @@ Ports need `dyn`-compatible async methods, so they return `Pin<Box<dyn Future + 
 
 ## Shared with unified-gitops
 
-Credential resolution, LDAP sign-in, API keys, browser sessions, git checkouts and the configuration folder are not
-this repository's code: they come from [libs](https://github.com/OpusProjects/libs), pinned by tag in `Cargo.toml`.
+Credential resolution, LDAP sign-in, API keys, browser sessions, git checkouts, running scripts, the layers around the
+routes and the configuration folder are not this repository's code: they come from [libs](https://github.com/OpusProjects/libs), pinned by tag in `Cargo.toml`.
 
 | Crate | What it provides | Re-exported here as |
 |---|---|---|
-| `secrets-rs` | `Credential`, `SecretsPort`, the env and Vault adapters, the cache, `build_chain` | `domain::credential`, `ports::secrets`, `adapters::out::secrets` |
+| `secrets-rs` | `Credential`, `SecretsPort`, the env and Vault adapters, the cache, `build_chain`, several credentials joined for a script | `domain::credential`, `ports::secrets`, `adapters::out::secrets`, `application::credentials` |
 | `auth-rs` | `DirectoryPort`, `LdapDirectory`, `LdapConfig<R>`, the login use case and throttle | `ports::directory`, `adapters::out::directory`, `application::login` |
-| `auth-rs` (`http`) | API key registry and middleware, session store, CSRF, the browser-form layer | `adapters::in::http::auth`, `adapters::in::http::session` |
+| `auth-rs` (`http`) | API keys from their declaration to the registry and middleware, session store, CSRF, the browser-form layer | `adapters::in::http::auth`, `adapters::in::http::session` |
 | `git-rs` | `GitPort`, `CliGit` (clone and pull through the git binary, credentials off the command line) | `ports::git`, `adapters::out::git::cli` |
-| `web-rs` | `ApiError`, `ErrorBody`, audit events, the web UI serving, route help from the OpenAPI document, the browsable pages, the sign-in form | `http::error`, `http::audit`, `http::ui_assets`, `http::spec`, `http::html`, `http::login` |
+| `projects-rs` | The steps of a pull (its lock, credential and time limit), and the health and last runs of any periodic work | `domain::sync_health`; `application::projects` calls it |
+| `connectors-rs` | Running a script with a scrubbed environment, and a project's Python virtualenv | `ports::venv`, `adapters::out::python`; `adapters::out::script` calls it |
+| `web-rs` | `ApiError`, `ErrorBody`, audit events, the router's layers, the web UI serving, route help from the OpenAPI document, the browsable pages, the sign-in form, the list of credentials | `http::error`, `http::audit`, `http::routes`, `http::spec`, `http::html`, `http::login`, `http::credentials` |
+| `metrics-rs` | The Prometheus recorder, the HTTP and `process_*` metrics, who may read `/metrics` | `http::metrics` calls it |
 | `config-rs` | The configuration folder: strict YAML, its store, what a reload changed, the configuration API | `domain::yaml`, `http::config`, `ports::config_store`, `adapters::out::config` |
 | `logs-rs` | The start of the log: its level, and text or JSON | `main.rs` calls it |
 
 The re-exports keep the layers readable: a port is still listed under `ports/`, an adapter under
-`adapters/out/`. What stays here is this service's own: the load-time checks on a credential
-(`CredentialRules`), the access rule type (sources and endpoints) and what it grants (`grant_for`), `Permissions`, how
-api_keys.yaml becomes keys, the session cookie's name, and the login and Users pages.
+`adapters/out/`. What stays here is this service's own: the deprecated forms of a credential
+(`CredentialRules`), the access rule type (sources and endpoints) and what it grants (`grant_for`), `Permissions`, what
+a sync adds to its history (`SyncDetail`), the gauges of sources and views, the session cookie's name, and the Users page.
 A fix to the shared code is made in the libs repository and reaches this service with a new tag.
 

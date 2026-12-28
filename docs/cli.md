@@ -103,6 +103,8 @@ RUST_LOG=warn cargo run                       # quiet — warnings and errors on
 LOG_FORMAT=json cargo run                     # one JSON object per line
 ```
 
+The request id and the key's name on each line come with `tower_http`: a filter that leaves it out loses both.
+
 ---
 
 ## Health checks

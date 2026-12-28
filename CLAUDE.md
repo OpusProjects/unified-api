@@ -23,7 +23,7 @@ it in-memory, and serves it via a fast REST API for consumers like AWX and Ansib
   `unsafe-libyaml` core is unmaintained)
 - utoipa (OpenAPI/Swagger docs)
 - russh (native SSH connector)
-- metrics + metrics-exporter-prometheus (`/metrics`)
+- metrics (`/metrics`; the Prometheus recorder is metrics-rs's)
 
 ## Build & run
 
@@ -48,7 +48,7 @@ src/
 │   ├── host.rs               # HostDef, GroupDef: per-host / per-group TTLs, folded into sources at load
 │   ├── connector.rs          # Connector item (how to talk to a system); built-ins remote/static_inventory
 │   ├── cache_entry.rs        # CacheEntry with TTL logic
-│   ├── sync_health.rs        # SyncHealth + registry (one per kind: sync/enrich/project/snapshot)
+│   ├── sync_health.rs        # projects-rs's SyncHealth + registry over SyncDetail (one per kind)
 │   ├── credential.rs         # Credential, CredentialType (from secrets-rs) + CredentialRules
 │   ├── api_key.rs            # ApiKeyDef, ApiKeyRole (admin / restricted)
 │   ├── enricher.rs           # Enricher
@@ -84,7 +84,7 @@ src/
 ├── adapters/                 # Everything that touches the outside world
 │   ├── in/                   # Driving adapters: the outside world drives the app
 │   │   ├── http/             # axum handlers, auth, routes, OpenAPI spec
-│   │   │   ├── routes.rs     # Router assembly (+ optional CORS layer)
+│   │   │   ├── routes.rs     # This service's routes, handed to web-rs's App (the layers)
 │   │   │   ├── openapi.rs    # utoipa ApiDoc (register new handlers here)
 │   │   │   ├── error.rs      # ApiError / ErrorBody — the JSON shape of every failure
 │   │   │   ├── sources.rs    # Reads: list/dataset/status/groups/hosts
@@ -98,23 +98,23 @@ src/
 │   │   │   ├── projects.rs   # Git project routes (admin-only)
 │   │   │   ├── connectors.rs # GET connectors + their users and health (admin-only)
 │   │   │   ├── health.rs     # /healthz, /readyz
-│   │   │   ├── metrics.rs    # /metrics (Prometheus exporter, installed once)
+│   │   │   ├── metrics.rs    # /metrics: the handler + this service's gauges (metrics-rs)
 │   │   │   ├── login.rs      # sign-in routes over web-rs, SignIn (LDAP + Grant)
-│   │   │   ├── ui_assets.rs  # the built web UI at "/" (server.ui.assets_dir)
 │   │   │   ├── session.rs    # session cookie name + auth-rs's store, form layer
 │   │   │   └── auth.rs       # Permissions, resolve_api_keys + auth-rs's middleware
 │   │   └── scheduler/        # interval-based sync/enrich (calls application/)
 │   └── out/                  # Driven adapters: the app drives the outside world
 │       ├── cache/            # memory.rs: CachePort → DashMap; persistence.rs: disk snapshots
 │       ├── config/           # fs.rs: fs_store(dir) = config-rs FsConfigStore + this loader
-│       ├── connectors/       # process.rs → tokio::process; ssh.rs → russh;
+│       ├── script.rs         # how every script is run (connectors-rs's Script)
+│       ├── connectors/       # process.rs → script.rs; ssh.rs → russh;
 │       │                     #   static_inventory.rs → Ansible YAML on disk;
 │       │                     #   remote.rs → another unified-api (federation)
-│       ├── enrichers/        # process.rs: EnricherPort → tokio::process
+│       ├── enrichers/        # process.rs: EnricherPort → script.rs
 │       ├── git/              # cli.rs: re-exports git-rs's CliGit (git binary)
 │       ├── directory/        # ldap.rs: re-exports auth-rs's LdapDirectory
 │       ├── peers/            # http.rs: PeerPort → reqwest (topology)
-│       ├── output/           # process.rs: OutputPort → tokio::process
+│       ├── output/           # process.rs: OutputPort → script.rs
 │       └── secrets/          # re-exports secrets-rs' env, vault, cache, reloadable, mock;
 │                             #   build_chain(cfg) — the one place the chain is wired here
 ui/                           # The web UI (React, Vite): src/, tests/ (Playwright, mocked API);
@@ -329,14 +329,17 @@ Git checkouts (clone, pull, the commit a checkout is at) come the same way from
 [libs](https://github.com/OpusProjects/libs)'s `git-rs` crate: `GitPort`,
 `Remote` and `CliGit`, re-exported from `ports::git` and `adapters::out::git::cli`.
 `GitProject::remote()` is what a project hands to git; when to pull, the
-per-checkout lock and sync health stay in `application/projects.rs`. It moves
-to a new release together with the other crates.
+virtualenv and the metrics stay in `application/projects.rs`. The steps of a pull
+(credential, lock of the checkout, time limit) and `SyncHealth` are its
+`projects-rs` crate's. Scripts and virtualenvs run through its `connectors-rs`
+crate, and `metrics-rs` holds the recorder, the HTTP and process metrics and who
+may read `/metrics`. They move to a new release together with the other crates.
 
 The web layer comes the same way from [libs](https://github.com/OpusProjects/libs)'s
 `web-rs` crate: `ApiError`/`ErrorBody` (re-exported from `http::error`, with
 this service's `SourceErrors` refusals in an extension trait beside them),
-`audit::record`, the web UI serving (`http::ui_assets`, fixed to `Permissions`)
-the route help the browsable pages read from the OpenAPI document
+`audit::record`, the layers around the routes with the web UI (`web_rs::router::App`),
+the list of credentials, and the route help the browsable pages read from the OpenAPI document
 (`http::spec`, built once from `ApiDoc`). The browsable pages (`web_rs::pages::negotiate`)
 and the sign-in form (`web_rs::login`) come from it too: `http::html::site()` is
 this service's `Site` (its name, cookies, and `/api/v1/endpoints/{id}` as a

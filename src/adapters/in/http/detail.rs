@@ -167,7 +167,7 @@ pub async fn get_source(
         total_hosts: entry.as_ref().map(|e| e.dataset.hostvars.len()),
         total_groups: entry.as_ref().map(|e| e.dataset.groups.len()),
         dataset_bytes: entry.as_ref().and_then(|e| e.serialized_len()),
-        sync_health: state.sync_health.get(&id).map(Into::into),
+        sync_health: state.sync_health.get(&id),
         history: state
             .sync_health
             .history(&id)

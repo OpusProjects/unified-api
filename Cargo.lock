@@ -168,8 +168,8 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auth-rs"
-version = "0.6.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.6.0#aba5b2d7d4c11ae4dbee5cb8a1dee9d300043e5d"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
 dependencies = [
  "axum",
  "dashmap",
@@ -512,8 +512,8 @@ checksum = "cc14f565cf027a105f7a44ccf9e5b424348421a1d8952a8fc9d499d313107789"
 
 [[package]]
 name = "config-rs"
-version = "0.6.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.6.0#aba5b2d7d4c11ae4dbee5cb8a1dee9d300043e5d"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
 dependencies = [
  "auth-rs",
  "axum",
@@ -524,6 +524,18 @@ dependencies = [
  "sha2",
  "utoipa",
  "web-rs",
+]
+
+[[package]]
+name = "connectors-rs"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1183,8 +1195,8 @@ dependencies = [
 
 [[package]]
 name = "git-rs"
-version = "0.6.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.6.0#aba5b2d7d4c11ae4dbee5cb8a1dee9d300043e5d"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
 dependencies = [
  "base64 0.23.1",
  "tokio",
@@ -1705,8 +1717,8 @@ checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
 name = "logs-rs"
-version = "0.6.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.6.0#aba5b2d7d4c11ae4dbee5cb8a1dee9d300043e5d"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -1781,6 +1793,17 @@ dependencies = [
  "metrics-util",
  "quanta",
  "thiserror",
+]
+
+[[package]]
+name = "metrics-rs"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
+dependencies = [
+ "auth-rs",
+ "axum",
+ "metrics",
+ "metrics-exporter-prometheus",
 ]
 
 [[package]]
@@ -2295,6 +2318,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8fd00f0bb2e90d81d1044c2b32617f68fcb9fa3bb7640c23e9c748e53fb30934"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "projects-rs"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
+dependencies = [
+ "dashmap",
+ "git-rs",
+ "metrics",
+ "secrets-rs",
+ "serde",
+ "tokio",
+ "utoipa",
 ]
 
 [[package]]
@@ -2843,8 +2880,8 @@ dependencies = [
 
 [[package]]
 name = "secrets-rs"
-version = "0.6.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.6.0#aba5b2d7d4c11ae4dbee5cb8a1dee9d300043e5d"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
 dependencies = [
  "reqwest",
  "serde",
@@ -3612,6 +3649,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "config-rs",
+ "connectors-rs",
  "criterion",
  "croner",
  "dashmap",
@@ -3622,7 +3660,8 @@ dependencies = [
  "jiff",
  "logs-rs",
  "metrics",
- "metrics-exporter-prometheus",
+ "metrics-rs",
+ "projects-rs",
  "reqwest",
  "russh",
  "secrets-rs",
@@ -3634,11 +3673,9 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
- "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
  "utoipa",
- "utoipa-swagger-ui",
  "web-rs",
 ]
 
@@ -3825,17 +3862,19 @@ dependencies = [
 
 [[package]]
 name = "web-rs"
-version = "0.6.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.6.0#aba5b2d7d4c11ae4dbee5cb8a1dee9d300043e5d"
+version = "0.7.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.7.0#d16cadf33024d2ac0f2459c9d4cececf36570bd9"
 dependencies = [
  "auth-rs",
  "axum",
+ "secrets-rs",
  "serde",
  "serde_json",
  "tower",
  "tower-http 0.7.1",
  "tracing",
  "utoipa",
+ "utoipa-swagger-ui",
 ]
 
 [[package]]

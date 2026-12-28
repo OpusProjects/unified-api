@@ -319,7 +319,7 @@ fn member_statuses(
                 .as_ref()
                 .map(|entry| entry.dataset.hostvars.len())
                 .unwrap_or(0),
-            sync_health: state.sync_health.get(member.source_id).map(Into::into),
+            sync_health: state.sync_health.get(member.source_id),
         })
         .collect()
 }

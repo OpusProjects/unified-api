@@ -27,6 +27,5 @@ pub mod sources;
 pub mod spec;
 pub mod sync;
 pub mod topology;
-pub mod ui_assets;
 pub mod users;
 pub mod views;

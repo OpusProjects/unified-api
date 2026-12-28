@@ -59,13 +59,7 @@ pub fn resolve_script_path(
 // is what the flag governs (application::projects), and execution simply uses
 // what is on disk — the same stance script-path resolution takes about
 // checkouts. One stat() next to spawning a process.
-pub fn venv_bin_dir(projects_dir: &Path, project_id: &str) -> Option<String> {
-    let bin = projects_dir
-        .join(crate::ports::venv::VENVS_DIR)
-        .join(project_id)
-        .join("bin");
-    bin.is_dir().then(|| bin.to_string_lossy().into_owned())
-}
+pub use crate::ports::venv::bin_dir as venv_bin_dir;
 
 #[cfg(test)]
 mod tests {

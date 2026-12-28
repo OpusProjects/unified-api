@@ -8,7 +8,7 @@ apply files instead of copy-pasting from prose, and so CI can validate them
 - `compose/compose.yaml` — the single-host docker compose deployment. Put your
   `config/` directory, `.env` (copied from [`.env.example`](../.env.example)) and
   `secrets/` next to it and `docker compose up -d`.
-- `k8s/` — a complete Deployment (probes, non-root, resources), Service and
+- `k8s/` — a complete Deployment (probes, resources, read-only), Service and
   PVC; `kubectl apply -k deploy/k8s/`. You supply the named ConfigMap and
   Secrets:
 

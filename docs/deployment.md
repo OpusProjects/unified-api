@@ -367,7 +367,7 @@ image tag to the release you deploy.
 The config files become a ConfigMap (mounted at `CONFIG_DIR`), the env table
 becomes a Secret, the file secrets become Secret volume mounts, and the
 writable state gets a PVC. The complete manifests — Deployment with probes,
-non-root and resources, Service, PVC — live in
+resources and a locked-down container, Service, PVC — live in
 [`deploy/k8s/`](../deploy/k8s/), linted with kubeconform in CI.
 
 A ConfigMap is **flat**: `--from-file` does not recurse, and a key cannot hold a
@@ -393,6 +393,19 @@ How the `unified-api-env` / `unified-api-secrets` Secrets get their values is
 the *secret variant* decision — plain Secret, Sealed Secrets, or External
 Secrets Operator — covered with a full ESO example in
 [GitOps with ArgoCD → Secrets: three variants](#secrets-three-variants) below.
+
+### What the container can write
+
+Both examples run it with a read-only file system, without Linux capabilities and as the unprivileged
+user `unified` (999 in number, which Kubernetes needs to accept it as non-root).
+
+- **Only `/var/lib/unified-api` and `/tmp` can be written.** Keep `projects.dir` and
+  `cache.persistence.path` on that volume, as in the example above: the default folder of the projects is
+  `/app/projects`, where a clone would fail.
+- **In Compose, files in `/tmp` can't be executed**, and it holds 256 MiB of memory at most. A script that
+  needs more can use the volume.
+- **The Kubernetes pod gets no service account token.** A `vault` credential with `kubernetes_role` needs
+  it: set `automountServiceAccountToken` to `true` for it.
 
 ### Smoke test
 

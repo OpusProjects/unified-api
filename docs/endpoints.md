@@ -70,7 +70,8 @@ covers both:
 | `inherit` | `true`: a host's `fields` include what its groups say — see [Reading group vars per host](#reading-group-vars-per-host). Needs `fields`. Default `false` |
 
 `groups=none` is for a consumer that reads the hostvars. Ansible learns its hosts
-from the groups, so leave it out of an inventory source.
+from the groups, so leave it out of an inventory source. For the same reason
+`output: ansible` lists a host that is in no returned group under `ungrouped`.
 
 `host`, `group` and `filter` are ANDed. A builtin understands exactly these
 seven: any other key in its `config:` fails the load naming the key, and a name

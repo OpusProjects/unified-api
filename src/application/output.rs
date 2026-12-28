@@ -399,6 +399,30 @@ pub fn default_hosts(
         .collect()
 }
 
+// Put the hosts no group lists under `ungrouped`, the group Ansible has for
+// them. It learns the hosts of a script inventory from the groups and reads
+// `_meta.hostvars` only for their vars, so a host named there alone would not
+// exist for it: no play reaches it and nothing says why.
+//
+// Only here, and not in the dataset: which hosts are in no group depends on
+// the sources merged and the filters applied, and in the raw shape the hosts
+// are the keys of `hostvars`.
+fn list_ungrouped(hostvars: &HashMap<String, HostVars>, groups: &mut HashMap<String, Group>) {
+    let grouped: HashSet<&String> = groups.values().flat_map(|g| &g.hosts).collect();
+    let alone: Vec<String> = hostvars
+        .keys()
+        .filter(|host| !grouped.contains(host))
+        .cloned()
+        .collect();
+    if !alone.is_empty() {
+        groups
+            .entry("ungrouped".to_string())
+            .or_default()
+            .hosts
+            .extend(alone);
+    }
+}
+
 // Render the merged datasets as Ansible dynamic inventory JSON
 // (`_meta.hostvars` plus one key per group). Filters: see merge_and_filter.
 pub fn render_ansible(
@@ -406,7 +430,10 @@ pub fn render_ansible(
     config: &HashMap<String, String>,
     params: &serde_json::Value,
 ) -> String {
-    let (hostvars, groups) = merge_and_filter(datasets, config, params);
+    let (hostvars, mut groups) = merge_and_filter(datasets, config, params);
+    if GroupsSetting::parse(&setting(params, config, "groups")) != Ok(GroupsSetting::Omit) {
+        list_ungrouped(&hostvars, &mut groups);
+    }
 
     // `groups=none` leaves `_meta` alone. Ansible itself learns the hosts from
     // the groups, so that is for a consumer that reads the hostvars.
@@ -829,6 +856,41 @@ mod tests {
             serde_json::json!({ "groups": "matching", "host": "nobody" }),
         );
         assert!(out.get("all").is_none());
+    }
+
+    // Ansible learns the hosts from the groups: one named only in
+    // `_meta.hostvars` does not exist for it.
+    #[test]
+    fn a_host_in_no_group_is_listed_under_ungrouped() {
+        let datasets = HashMap::from([(
+            "src-a".to_string(),
+            dataset(
+                serde_json::json!({ "web01": {}, "lone02": {}, "lone01": { "os": "linux" } }),
+                serde_json::json!({
+                    "all": { "vars": { "ntp": "ntp.example" } },
+                    "web": { "hosts": ["web01"] }
+                }),
+            ),
+        )]);
+        for groups in ["all", "matching"] {
+            let out = render(&datasets, serde_json::json!({ "groups": groups }));
+            assert_eq!(
+                out["ungrouped"],
+                serde_json::json!({ "hosts": ["lone01", "lone02"] }),
+                "groups={groups}"
+            );
+        }
+        // every host returned is in a group, or no group was asked for
+        for config in [
+            serde_json::json!({ "host": "web01" }),
+            serde_json::json!({ "groups": "none" }),
+        ] {
+            assert!(render(&datasets, config).get("ungrouped").is_none());
+        }
+        // the raw shape says its hosts in `hostvars`
+        let raw = render_json(&datasets, &HashMap::new(), &serde_json::json!({}));
+        let raw: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(raw["groups"].get("ungrouped").is_none());
     }
 
     #[test]

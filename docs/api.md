@@ -297,7 +297,7 @@ cached. `host_count` counts unique members.
 Without query parameters, `/dataset` returns the **raw Dataset** — the exact
 shape consumers parse, unchanged. That is a lot of JSON for an enterprise
 inventory (1000 hosts ≈ 8-10MB), so add any of `limit`, `offset`, `host`,
-`group`, `filter`, `fields` or `exclude_fields` and the response becomes a paginated envelope instead:
+`group`, `filter`, `fields`, `exclude_fields` or `groups` and the response becomes a paginated envelope instead:
 
 ```
 GET /api/v1/sources/src-d42/dataset?limit=50&offset=100
@@ -378,6 +378,21 @@ a large source the lists are most of a narrow read:
 - With `group=`, only those groups are candidates, as before.
 
 Measured on a dataset of that size, 2026-10-24.
+
+#### Group vars per host: `inherit=`
+
+A group's vars stay on the group. With `inherit=true`, the vars in `fields` and
+`filter` are read through a host's groups too, and come back on the host:
+
+```
+GET /api/v1/sources/src-d42/dataset?fields=os,service_level&inherit=true&groups=none
+```
+
+- The rules are the ones of the builtin endpoints: see
+  [reading group vars per host](endpoints.md#reading-group-vars-per-host).
+- `fields` is required on `/dataset`: `400` without it.
+- `/hosts` takes it for its `filter`, and needs no `fields`.
+- On a view, the groups are the view's merged ones.
 
 #### Names only: `/hosts` with selectors
 

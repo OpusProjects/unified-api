@@ -11,13 +11,15 @@ use crate::AppState;
 use crate::adapters::r#in::http::error::{ApiError, SourceErrors};
 use crate::adapters::r#in::http::sources::{
     CachedSourceInfo, DatasetParams, GroupInfo, GroupsMode, HostList, HostStatus, HostsParams,
-    SourceStatus, StatusParams, SyncHealthInfo, VarShape, comma_names, sanitize_header_value,
+    SourceStatus, StatusParams, SyncHealthInfo, VarShape, comma_names, inheritable,
+    sanitize_header_value,
 };
 use crate::application::refresh::{RefreshOutcome, refresh_hosts};
-use crate::application::views::{UnclaimedHosts, ViewSnapshot, snapshot};
+use crate::application::views::{MergedGroup, UnclaimedHosts, ViewSnapshot, snapshot};
 use crate::domain::dataset::HostVars;
 use crate::domain::group_trim;
 use crate::domain::host_filter::HostFilter;
+use crate::domain::inherit::{self, GroupRef, Inherited};
 use crate::domain::var_path::VarSelect;
 use crate::domain::view::View;
 
@@ -74,6 +76,7 @@ pub async fn dataset(
     // a member's cache, so the snapshot that serves the response has to be
     // taken afterwards or it would answer with the data the refresh replaced.
     let host_filter = params.host_filter()?;
+    let inherits = params.inherits()?;
     let refresh = if params.refresh.unwrap_or(false) {
         Some(refresh_before_reading(state, id, view, params.host.as_deref()).await?)
     } else {
@@ -99,9 +102,14 @@ pub async fn dataset(
 
     // Narrowed by name patterns and hostvars before pagination, so
     // total_hosts counts the matches: the same order as on a source.
+    //
+    // Inheritance reads the view's merged groups, the ones it serves.
+    let view_groups = inherits.then(|| snap.groups());
+    let inherited = view_groups
+        .as_ref()
+        .map(|groups| resolve_inherited(groups, params.fields.as_deref(), &host_filter));
     if !host_filter.is_empty() {
-        let vars = snap.hostvars(&selection);
-        selection.retain(|host| vars.get(host).is_some_and(|v| host_filter.matches(host, v)));
+        retain_matching(&snap, &mut selection, &host_filter, inherited.as_ref());
     }
 
     // One validator for both the plain and the filtered shape, unlike a source,
@@ -121,6 +129,7 @@ pub async fn dataset(
         params.exclude_fields.hash(&mut hasher);
         params.filter.hash(&mut hasher);
         params.groups.hash(&mut hasher);
+        params.inherit.hash(&mut hasher);
         params.refresh.hash(&mut hasher);
         format!("\"{:x}-{}\"", hasher.finish(), state.cache.generation())
     };
@@ -152,7 +161,7 @@ pub async fn dataset(
         let hostvars: HashMap<&str, Cow<HostVars>> = snap
             .hostvars(&page)
             .into_iter()
-            .map(|(host, vars)| (host, shape.host(vars)))
+            .map(|(host, vars)| (host, shape.host_with(inherited.as_ref(), host, vars)))
             .collect();
 
         let wanted: Option<HashSet<&str>> =
@@ -237,6 +246,37 @@ pub async fn dataset(
     )
     .body(axum::body::Body::from(body))
     .unwrap())
+}
+
+fn resolve_inherited<'a>(
+    groups: &'a BTreeMap<&'a str, MergedGroup<'a>>,
+    fields: Option<&'a str>,
+    host_filter: &'a HostFilter,
+) -> Inherited<'a> {
+    Inherited::resolve(
+        groups.iter().map(|(name, group)| GroupRef {
+            name,
+            hosts: &group.hosts,
+            children: &group.children,
+            vars: group.vars,
+        }),
+        inheritable(fields, host_filter),
+    )
+}
+
+// Narrow a selection to the hosts whose vars, inherited ones included when the
+// request asks for them, meet the filter.
+fn retain_matching(
+    snap: &ViewSnapshot,
+    selection: &mut Vec<&str>,
+    host_filter: &HostFilter,
+    inherited: Option<&Inherited>,
+) {
+    let vars = snap.hostvars(selection);
+    selection.retain(|host| {
+        vars.get(host)
+            .is_some_and(|v| host_filter.matches(host, &inherit::view(inherited, host, v)))
+    });
 }
 
 // A group's vars with `exclude_fields` applied, borrowed through when it
@@ -460,8 +500,11 @@ pub fn hosts(
         let mut selection = select(&snap, params.exact_hosts(), params.group.as_deref())
             .map_err(|unclaimed| unclaimed_error(id, view, unclaimed))?;
         if !host_filter.is_empty() {
-            let vars = snap.hostvars(&selection);
-            selection.retain(|host| vars.get(host).is_some_and(|v| host_filter.matches(host, v)));
+            let view_groups = params.inherit.unwrap_or(false).then(|| snap.groups());
+            let inherited = view_groups
+                .as_ref()
+                .map(|groups| resolve_inherited(groups, None, host_filter));
+            retain_matching(&snap, &mut selection, host_filter, inherited.as_ref());
         }
         selection.sort_unstable();
         selection.dedup();

@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::domain::dataset::HostVars;
+use crate::domain::dataset::{Group, HostVars};
 
 // `inherit=true`: the vars a host gets from its groups, read as if they were
 // its own.
@@ -27,6 +27,17 @@ pub struct GroupRef<'a, H, C> {
     pub hosts: &'a [H],
     pub children: &'a [C],
     pub vars: Option<&'a HostVars>,
+}
+
+impl<'a> From<(&'a String, &'a Group)> for GroupRef<'a, String, String> {
+    fn from((name, group): (&'a String, &'a Group)) -> Self {
+        GroupRef {
+            name,
+            hosts: &group.hosts,
+            children: &group.children,
+            vars: group.vars.as_ref(),
+        }
+    }
 }
 
 pub struct Inherited<'a> {
@@ -199,21 +210,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::dataset::Group;
     use serde_json::json;
 
     fn row(groups: Value, paths: &[&str], own: Value) -> Value {
         let groups: HashMap<String, Group> = serde_json::from_value(groups).unwrap();
         let own: HostVars = serde_json::from_value(own).unwrap();
-        let inherited = Inherited::resolve(
-            groups.iter().map(|(name, g)| GroupRef {
-                name,
-                hosts: &g.hosts,
-                children: &g.children,
-                vars: g.vars.as_ref(),
-            }),
-            paths.iter().copied(),
-        );
+        let inherited =
+            Inherited::resolve(groups.iter().map(GroupRef::from), paths.iter().copied());
         json!(inherited.row("web01", &own))
     }
 

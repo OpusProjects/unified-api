@@ -255,12 +255,7 @@ fn merge_and_filter(
     // and the ones `filter` reads; `fields` drops the latter below.
     if inherit && !fields.is_empty() {
         let inherited = Inherited::resolve(
-            groups.iter().map(|(name, g)| GroupRef {
-                name,
-                hosts: &g.hosts,
-                children: &g.children,
-                vars: g.vars.as_ref(),
-            }),
+            groups.iter().map(GroupRef::from),
             fields.iter().map(String::as_str).chain(host_filter.keys()),
         );
         for (host, vars) in &mut hostvars {

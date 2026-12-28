@@ -131,7 +131,7 @@ fn facts(hostname: &str, os: &str, age_seconds: u64, ttl_seconds: u64) -> CacheE
     let dataset: Dataset = serde_json::from_value(serde_json::json!({
         "hostvars": {hostname: {"os": os, "gathered": false}},
         "groups": {
-            "linux": {"hosts": [hostname]},
+            "linux": {"hosts": [hostname], "vars": {"family": "unix"}},
             format!("only_{}", hostname): {"hosts": [hostname]}
         }
     }))
@@ -271,6 +271,30 @@ async fn the_plain_dataset_is_the_union_in_the_raw_source_shape() {
     assert_eq!(body["hostvars"]["h2.example"]["os"], "RHEL");
     // h3 is claimed but nobody has ever gathered it, so it is not in the data
     assert!(body["hostvars"]["h3.example"].is_null());
+}
+
+#[tokio::test]
+async fn a_view_reads_group_vars_per_host_like_a_source() {
+    let f = fixture("inherit", 60, None, false);
+    let body = get(
+        f.app.clone(),
+        "/api/v1/sources/vw-all/dataset?fields=os,family&filter=family=unix&inherit=true",
+    )
+    .await
+    .json();
+    assert_eq!(
+        body["hostvars"],
+        serde_json::json!({
+            "h1.example": {"os": "OracleLinux", "family": "unix"},
+            "h2.example": {"os": "RHEL", "family": "unix"}
+        })
+    );
+
+    let base = "/api/v1/sources/vw-all/hosts?filter=family=unix";
+    let hosts = get(f.app.clone(), base).await.json();
+    assert_eq!(hosts["total_hosts"], 0);
+    let hosts = get(f.app, &format!("{base}&inherit=true")).await.json();
+    assert_eq!(hosts["total_hosts"], 2);
 }
 
 #[tokio::test]

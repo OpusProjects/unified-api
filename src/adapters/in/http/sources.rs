@@ -21,6 +21,7 @@ use crate::domain::cache_entry::CacheEntry;
 use crate::domain::dataset::{Group, HostVars};
 use crate::domain::group_trim;
 use crate::domain::host_filter::HostFilter;
+use crate::domain::inherit::{self, GroupRef, Inherited};
 use crate::domain::sync_health::SyncHealth;
 use crate::domain::var_path::VarSelect;
 
@@ -61,6 +62,18 @@ pub(super) fn comma_names(raw: &str) -> impl Iterator<Item = &str> {
 // on a group reaches its members when the consumer resolves the inventory,
 // the same rule the builtin endpoints follow. Built once per request, and
 // borrowed through when neither is set, so the common read clones nothing.
+// The vars a request can read through a host's groups: the ones it returns and
+// the ones it filters by.
+pub(super) fn inheritable<'a>(
+    fields: Option<&'a str>,
+    host_filter: &'a HostFilter,
+) -> impl Iterator<Item = &'a str> {
+    fields
+        .into_iter()
+        .flat_map(comma_names)
+        .chain(host_filter.keys())
+}
+
 pub(super) struct VarShape<'p> {
     select: VarSelect<'p>,
 }
@@ -85,6 +98,19 @@ impl<'p> VarShape<'p> {
             return Cow::Borrowed(vars);
         }
         Cow::Owned(self.select.host(vars))
+    }
+
+    // The same with what the host's groups say, when the request inherits.
+    pub(super) fn host_with<'a>(
+        &self,
+        inherited: Option<&Inherited>,
+        host: &str,
+        vars: &'a HostVars,
+    ) -> Cow<'a, HostVars> {
+        match inherited {
+            None => self.host(vars),
+            Some(inherited) => Cow::Owned(self.select.host(&inherited.row(host, vars))),
+        }
     }
 
     pub(super) fn group<'a>(&self, group: &'a Group) -> Cow<'a, Group> {
@@ -509,6 +535,10 @@ pub struct DatasetParams {
     /// cut to those hosts, plus the parents of kept groups; `none` no `groups`
     /// key. On a large source the group lists dominate a narrow read
     pub groups: Option<GroupsMode>,
+    /// `true`: `fields` and `filter` also read what a host's groups say, as
+    /// Ansible resolves it (the host's own var, then its deepest group, then
+    /// `all`). Needs `fields`: a 400 without it
+    pub inherit: Option<bool>,
     /// Bring the requested hosts up to date before answering, if the source's
     /// TTL says they are stale. Requires `host` and a source configured with
     /// `allow_on_demand_refresh`. A refresh that fails does not fail the read:
@@ -542,6 +572,23 @@ impl DatasetParams {
             && self.exclude_fields.is_none()
             && self.filter.is_none()
             && self.groups.is_none()
+            && !self.inherit.unwrap_or(false)
+    }
+
+    // Whether to read group vars. Only for named fields: resolving every group
+    // var onto every host is the size a dataset avoids by keeping them apart.
+    pub fn inherits(&self) -> Result<bool, ApiError> {
+        let inherit = self.inherit.unwrap_or(false);
+        let named = self
+            .fields
+            .as_deref()
+            .is_some_and(|f| comma_names(f).next().is_some());
+        if inherit && !named {
+            return Err(ApiError::bad_request(
+                "inherit=true needs fields: name the vars to read from the groups",
+            ));
+        }
+        Ok(inherit)
     }
 
     // `host` is either a list of exact names or, with a wildcard anywhere in
@@ -628,6 +675,7 @@ pub async fn get_source_dataset(
     // computed: doing it after would answer a 304 for data the caller just
     // asked to have replaced.
     let host_filter = params.host_filter()?;
+    let inherits = params.inherits()?;
     let refresh = if params.refresh.unwrap_or(false) {
         Some(refresh_before_reading(&state, &id, params.host.as_deref()).await?)
     } else {
@@ -701,6 +749,7 @@ pub async fn get_source_dataset(
         params.exclude_fields.hash(&mut hasher);
         params.filter.hash(&mut hasher);
         params.groups.hash(&mut hasher);
+        params.inherit.hash(&mut hasher);
         // A refresh request and a plain one get distinct validators: a client
         // polling with refresh=true must not be handed a 304 that was minted
         // for a request that never went to the origin.
@@ -726,14 +775,18 @@ pub async fn get_source_dataset(
         .unwrap());
     }
 
+    let inherited = inherits.then(|| {
+        Inherited::resolve(
+            entry.dataset.groups.iter().map(GroupRef::from),
+            inheritable(params.fields.as_deref(), &host_filter),
+        )
+    });
     let mut hostnames = resolve_hostnames(&entry, params.exact_hosts(), params.group.as_deref());
     if !host_filter.is_empty() {
         hostnames.retain(|host| {
-            entry
-                .dataset
-                .hostvars
-                .get(*host)
-                .is_some_and(|vars| host_filter.matches(host, vars))
+            entry.dataset.hostvars.get(*host).is_some_and(|vars| {
+                host_filter.matches(host, &inherit::view(inherited.as_ref(), host, vars))
+            })
         });
     }
 
@@ -750,7 +803,7 @@ pub async fn get_source_dataset(
         .iter()
         .filter_map(|host| {
             let (k, v) = entry.dataset.hostvars.get_key_value(*host)?;
-            Some((k, shape.host(v)))
+            Some((k, shape.host_with(inherited.as_ref(), k, v)))
         })
         .collect();
 
@@ -986,6 +1039,8 @@ pub struct HostsParams {
     /// Only hosts whose hostvars meet every condition, as on /dataset
     /// (`;`-separated, dotted keys walk into objects: `monitor.status=UP`)
     pub filter: Option<String>,
+    /// `true`: `filter` also reads what a host's groups say, as on /dataset
+    pub inherit: Option<bool>,
 }
 
 impl HostsParams {
@@ -1054,15 +1109,19 @@ pub async fn list_source_hosts(
     } else {
         // Selected exactly as /dataset selects, so the two never disagree
         // about which hosts a query names.
+        let inherited = params.inherit.unwrap_or(false).then(|| {
+            Inherited::resolve(
+                entry.dataset.groups.iter().map(GroupRef::from),
+                inheritable(None, &host_filter),
+            )
+        });
         resolve_hostnames(&entry, params.exact_hosts(), params.group.as_deref())
             .into_iter()
             .filter(|host| {
                 host_filter.is_empty()
-                    || entry
-                        .dataset
-                        .hostvars
-                        .get(*host)
-                        .is_some_and(|vars| host_filter.matches(host, vars))
+                    || entry.dataset.hostvars.get(*host).is_some_and(|vars| {
+                        host_filter.matches(host, &inherit::view(inherited.as_ref(), host, vars))
+                    })
             })
             .cloned()
             .collect()

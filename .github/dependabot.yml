@@ -37,6 +37,9 @@ updates:
       - dependency-name: "web-rs"
       - dependency-name: "config-rs"
       - dependency-name: "logs-rs"
+      - dependency-name: "connectors-rs"
+      - dependency-name: "projects-rs"
+      - dependency-name: "metrics-rs"
     # One PR per crate bump, same reasoning as above
     commit-message:
       prefix: "build"

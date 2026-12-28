@@ -337,6 +337,7 @@ The same configuration started three ways — Docker, Compose and Kubernetes —
 
 ### docker run
 
+<!-- x-release-please-start-version -->
 ```bash
 docker run -p 8182:8182 \
   -v $(pwd)/config:/app/config:ro \
@@ -345,8 +346,9 @@ docker run -p 8182:8182 \
   -v $(pwd)/secrets/gitlab.json:/run/secrets/gitlab.json:ro \
   -e UNIFIED_API_KEY_AWX -e UNIFIED_API_KEY_FORMS \
   -e D42_USERNAME -e D42_PASSWORD -e NETBOX_TOKEN -e FLEET_SSH_USERNAME \
-  ghcr.io/opusprojects/unified-api:0.10.3
+  ghcr.io/opusprojects/unified-api:0.39.0
 ```
+<!-- x-release-please-end -->
 
 (`-e VAR` without a value forwards it from your shell — an easy way to keep
 secrets out of the command line.)

@@ -34,7 +34,7 @@ spec:
         runAsNonRoot: true
       containers:
         - name: unified-api
-          image: ghcr.io/opusprojects/unified-api:0.15.0
+          image: ghcr.io/opusprojects/unified-api:0.39.0 # x-release-please-version
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8182

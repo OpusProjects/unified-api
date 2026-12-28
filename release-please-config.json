@@ -66,6 +66,18 @@
         {
           "type": "generic",
           "path": "config/projects/prj-connectors-infra.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "deploy/compose/compose.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "deploy/k8s/deployment.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "docs/deployment.md"
         }
       ]
     }

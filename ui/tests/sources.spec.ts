@@ -926,3 +926,18 @@ test("a table is ordered and filtered from its headers", async ({ page }) => {
     .map((text) => Number(text.replace(",", "")));
   expect(hosts).toEqual([...hosts].sort((a, b) => b - a));
 });
+
+for (const path of ["/sources/src-alpha", "/projects/prj-inventory"]) {
+  test(`History has a menu on every header, on ${path}`, async ({ page }) => {
+    await mockApi(page);
+    await page.goto(path);
+    const headers = page
+      .locator("section", {
+        has: page.getByRole("heading", { name: /^History/ }),
+      })
+      .locator("thead th");
+    await expect(headers.first()).toBeVisible();
+    for (const header of await headers.all())
+      await expect(header.getByRole("button")).toHaveCount(1);
+  });
+}

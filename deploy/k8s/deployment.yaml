@@ -46,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: unified-api
-          image: ghcr.io/opusprojects/unified-api:0.39.0 # x-release-please-version
+          image: ghcr.io/opusprojects/unified-api:0.40.0 # x-release-please-version
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8182

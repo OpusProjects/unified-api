@@ -887,3 +887,42 @@ for (const path of ["/sources/src-alpha", "/projects/prj-inventory"]) {
     expect(last).toBe("History");
   });
 }
+
+// The menu of a table's headers: in the words of its cells, and by the id
+// that stands under a name.
+test("a table is ordered and filtered from its headers", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/projects/prj-inventory");
+  const panel = page.locator("section", {
+    has: page.getByRole("heading", { name: /^Sources/ }),
+  });
+  const rows = panel.locator("tbody tr");
+  const open = (name: string) =>
+    panel.getByRole("columnheader", { name }).getByRole("button").click();
+  await expect(rows.filter({ hasText: "src-alpha" })).toHaveCount(1);
+  const all = await rows.count();
+  expect(all).toBeGreaterThan(1);
+
+  await open("Source");
+  await page.getByLabel("Source contains").fill("SRC-ALPHA");
+  await expect(rows).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("status")).toHaveText(`Showing 1 of ${all}`);
+  await panel.getByRole("button", { name: "Clear filters" }).click();
+  await expect(rows).toHaveCount(all);
+
+  // Every state listed is one that a pill says.
+  await open("State");
+  const states = page.getByRole("dialog").locator("label span:first-of-type");
+  await expect(states.first()).toBeVisible();
+  for (const state of await states.allTextContents())
+    await expect(rows.filter({ hasText: state }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await open("Hosts");
+  await page.getByRole("button", { name: "Highest first" }).click();
+  const hosts = (await rows.locator("td:nth-child(2)").allTextContents())
+    .filter((text) => text !== "–")
+    .map((text) => Number(text.replace(",", "")));
+  expect(hosts).toEqual([...hosts].sort((a, b) => b - a));
+});

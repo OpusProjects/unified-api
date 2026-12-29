@@ -10,6 +10,7 @@ import {
 import { HealthPill } from "@opusprojects/console";
 import { useEndpoints } from "../api/queries";
 import { ENDPOINT_LABELS, endpointState } from "../features/endpoints/model";
+import { healthWord } from "./healthWord";
 
 // A set of endpoints by name, each with its output, how many of its sources
 // are ready and its state, and a link to its own page: a project's (its
@@ -38,6 +39,10 @@ export function EndpointTable({
     {
       key: "endpoint",
       label: "Endpoint",
+      sort: (r) => r.endpoint?.name ?? r.id,
+      filter: "text",
+      // The id under the name too.
+      filterBy: (r) => `${r.endpoint?.name ?? ""} ${r.id}`,
       role: "name",
       title: (r) => r.id,
       render: ({ id, endpoint }) => (
@@ -71,6 +76,9 @@ export function EndpointTable({
     {
       key: "output",
       label: "Output",
+      sort: ({ endpoint }) =>
+        endpoint?.transform && (endpoint.transform.output ?? "script"),
+      filter: "choice",
       // In the transform, which only admin keys read: "–" otherwise.
       render: ({ endpoint }) =>
         endpoint?.transform ? (endpoint.transform.output ?? "script") : none,
@@ -78,6 +86,7 @@ export function EndpointTable({
     {
       key: "ready",
       label: "Sources ready",
+      sort: ({ endpoint }) => endpoint?.sources_ready,
       numeric: true,
       render: ({ endpoint }) =>
         endpoint
@@ -87,6 +96,11 @@ export function EndpointTable({
     {
       key: "state",
       label: "State",
+      sort: ({ endpoint }) =>
+        endpoint
+          ? healthWord(endpointState(endpoint), ENDPOINT_LABELS)
+          : "Not visible",
+      filter: "choice",
       role: "state",
       render: ({ endpoint }) =>
         endpoint ? (

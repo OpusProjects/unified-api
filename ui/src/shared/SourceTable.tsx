@@ -10,6 +10,7 @@ import {
 } from "@opusprojects/ui";
 import { HealthPill, cachedHealth } from "@opusprojects/console";
 import { useSources } from "../api/queries";
+import { healthWord } from "./healthWord";
 
 // A set of sources by name, each with its health, size and data age, and a
 // link to its own page: an endpoint's inputs, a project's users. Ids the
@@ -46,6 +47,10 @@ export function SourceTable({
     {
       key: "source",
       label: "Source",
+      sort: ({ id, row }) => row?.detail?.name ?? id,
+      filter: "text",
+      // The id under the name too.
+      filterBy: ({ id, row }) => `${row?.detail?.name ?? ""} ${id}`,
       role: "name",
       title: ({ id }) => id,
       render: ({ id, row }) => (
@@ -75,6 +80,7 @@ export function SourceTable({
     {
       key: "hosts",
       label: "Hosts",
+      sort: ({ row }) => row?.summary?.total_hosts,
       numeric: true,
       render: ({ row }) =>
         row?.summary?.total_hosts != null
@@ -85,6 +91,7 @@ export function SourceTable({
     {
       key: "groups",
       label: "Groups",
+      sort: ({ row }) => row?.detail?.total_groups,
       numeric: true,
       render: ({ row }) =>
         row?.detail?.total_groups != null
@@ -94,6 +101,10 @@ export function SourceTable({
     {
       key: "age",
       label: "Data from",
+      // An age: the greater, the older.
+      sort: ({ row }) =>
+        row?.summary?.age_seconds != null ? -row.summary.age_seconds : null,
+      time: true,
       render: ({ row }) =>
         row?.summary?.age_seconds != null ? (
           <LiveAge
@@ -107,6 +118,17 @@ export function SourceTable({
     {
       key: "state",
       label: "State",
+      sort: ({ row }) =>
+        row?.summary
+          ? healthWord(
+              cachedHealth(
+                row.summary.cached,
+                row.summary.is_fresh,
+                row.summary.sync_health,
+              ),
+            )
+          : "Not visible",
+      filter: "choice",
       role: "state",
       render: ({ row }) =>
         row?.summary ? (

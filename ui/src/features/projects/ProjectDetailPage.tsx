@@ -18,6 +18,7 @@ import { api, unwrap, type Schemas } from "../../api/client";
 import { useConnectors, useProjects } from "../../api/queries";
 import { SourceTable } from "../../shared/SourceTable";
 import { EndpointTable } from "../../shared/EndpointTable";
+import { healthWord } from "../../shared/healthWord";
 import {
   connectorLabels,
   connectorPath,
@@ -156,6 +157,10 @@ function ConnectorTable({ ids }: { ids: string[] }) {
     {
       key: "connector",
       label: "Connector",
+      sort: ({ id, connector }) => connector?.name ?? id,
+      filter: "text",
+      // The id under the name too.
+      filterBy: ({ id, connector }) => `${connector?.name ?? ""} ${id}`,
       role: "name",
       render: ({ id, connector }) => (
         <ListName
@@ -172,6 +177,8 @@ function ConnectorTable({ ids }: { ids: string[] }) {
     {
       key: "type",
       label: "Type",
+      sort: ({ connector }) => connector?.connector_type,
+      filter: "choice",
       render: ({ connector }) =>
         connector ? (
           <code className={common.mono}>{connector.connector_type}</code>
@@ -182,6 +189,10 @@ function ConnectorTable({ ids }: { ids: string[] }) {
     {
       key: "file",
       label: "File",
+      sort: ({ connector }) => connector?.path?.split("/").at(-1),
+      filter: "text",
+      // The whole path, as on hover.
+      filterBy: ({ connector }) => connector?.path,
       // The script in this project's checkout: its name, the whole path on
       // hover, as the connector cards show it.
       title: ({ connector }) => connector?.path ?? undefined,
@@ -197,12 +208,18 @@ function ConnectorTable({ ids }: { ids: string[] }) {
     {
       key: "sources",
       label: "Sources",
+      sort: ({ connector }) => connector?.health.sources,
       numeric: true,
       render: ({ connector }) => connector?.health.sources ?? "–",
     },
     {
       key: "state",
       label: "State",
+      sort: ({ connector }) =>
+        connector
+          ? healthWord(connectorState(connector), connectorLabels(connector))
+          : "Not visible",
+      filter: "choice",
       role: "state",
       render: ({ connector }) =>
         connector ? (

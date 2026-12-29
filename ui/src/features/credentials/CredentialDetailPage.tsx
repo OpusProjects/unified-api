@@ -16,6 +16,7 @@ import { HealthPill, CredentialOverview } from "@opusprojects/console";
 import type { Schemas } from "../../api/client";
 import { useCredentials, useProjects } from "../../api/queries";
 import { SourceTable } from "../../shared/SourceTable";
+import { healthWord } from "../../shared/healthWord";
 import {
   CREDENTIAL_LABELS,
   credentialState,
@@ -125,6 +126,10 @@ function ReaderTable({ ids }: { ids: string[] }) {
     {
       key: "name",
       label: "Credential",
+      sort: (r) => r.credential?.name ?? r.id,
+      filter: "text",
+      // The id under the name too.
+      filterBy: (r) => `${r.credential?.name ?? ""} ${r.id}`,
       role: "name",
       title: (r) => r.id,
       render: (r) => (
@@ -145,6 +150,8 @@ function ReaderTable({ ids }: { ids: string[] }) {
     {
       key: "path",
       label: "Vault path",
+      sort: (r) => r.credential?.vault_path,
+      filter: "text",
       title: (r) => r.credential?.vault_path ?? "",
       render: (r) =>
         r.credential?.vault_path ? (
@@ -156,6 +163,10 @@ function ReaderTable({ ids }: { ids: string[] }) {
     {
       key: "state",
       label: "State",
+      sort: (r) =>
+        r.credential &&
+        healthWord(credentialState(r.credential), CREDENTIAL_LABELS),
+      filter: "choice",
       role: "state",
       render: (r) =>
         r.credential ? (
@@ -193,6 +204,10 @@ function ProjectTable({ ids }: { ids: string[] }) {
     {
       key: "name",
       label: "Project",
+      sort: (r) => r.project?.name ?? r.id,
+      filter: "text",
+      // The id under the name too.
+      filterBy: (r) => `${r.project?.name ?? ""} ${r.id}`,
       role: "name",
       title: (r) => r.id,
       render: (r) => (
@@ -213,6 +228,12 @@ function ProjectTable({ ids }: { ids: string[] }) {
     {
       key: "pulled",
       label: "Last pull",
+      // An age: the greater, the older.
+      sort: (r) => {
+        const age = r.project?.sync_health?.last_success_age_seconds;
+        return age != null ? -age : null;
+      },
+      time: true,
       render: (r) =>
         r.project ? (
           <LiveAge
@@ -226,6 +247,9 @@ function ProjectTable({ ids }: { ids: string[] }) {
     {
       key: "state",
       label: "State",
+      sort: (r) =>
+        r.project && healthWord(projectState(r.project), PROJECT_LABELS),
+      filter: "choice",
       role: "state",
       render: (r) =>
         r.project ? (

@@ -65,6 +65,12 @@ allows: a restricted key sees only its sources and endpoints, and the
 admin-only pages (projects, credentials, configuration) are left out of the
 menu.
 
+## Ordering and filtering a table
+
+Click a column's name to order the table by it, either way, or to filter it:
+by a text, or by ticking the values you want. Filters of several columns add
+up, and **Clear filters** under the table takes them all off.
+
 ## Working on the UI
 
 Its code is in `ui/`, beside the API it shows. [CONTRIBUTING.md](../CONTRIBUTING.md#working-on-the-web-ui)

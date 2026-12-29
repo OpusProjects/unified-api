@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.40.0](https://github.com/OpusProjects/unified-api/compare/v0.39.0...v0.40.0) (2026-12-29)
+
+
+### Added
+
+* order and filter every history from its headers ([#357](https://github.com/OpusProjects/unified-api/issues/357)) ([a403aa5](https://github.com/OpusProjects/unified-api/commit/a403aa5bcb92a7c2a35887fc4b6086078017cfd7))
+* order and filter the tables from their headers ([#356](https://github.com/OpusProjects/unified-api/issues/356)) ([7ae73ef](https://github.com/OpusProjects/unified-api/commit/7ae73ef7e0b1cd94ac3ea7c5f5de78dc3b52349d))
+* read group vars per host on builtin endpoints ([#339](https://github.com/OpusProjects/unified-api/issues/339)) ([700aae8](https://github.com/OpusProjects/unified-api/commit/700aae8bee7c9dba612bc6bdc0c00abcc12f10bc))
+* read group vars per host on datasets and host lists ([#341](https://github.com/OpusProjects/unified-api/issues/341)) ([53eda14](https://github.com/OpusProjects/unified-api/commit/53eda14ae381bd271711aa9da697893a38d03b6c))
+* say how much group membership a builtin endpoint returns ([#338](https://github.com/OpusProjects/unified-api/issues/338)) ([82e0f76](https://github.com/OpusProjects/unified-api/commit/82e0f762b31b88e49146ee7fe3cdff90ac6f5080))
+
+
+### Fixed
+
+* complete a Python environment whose build was cut off ([aeffa0b](https://github.com/OpusProjects/unified-api/commit/aeffa0b37d64fe1905783ef5af4397e740003bf4))
+* hide credential values in what a script writes to stderr ([aeffa0b](https://github.com/OpusProjects/unified-api/commit/aeffa0b37d64fe1905783ef5af4397e740003bf4))
+* keep the deploy examples on the current release ([#348](https://github.com/OpusProjects/unified-api/issues/348)) ([1dd343a](https://github.com/OpusProjects/unified-api/commit/1dd343af83e0f1cc81b0d5b36684a7821badded4))
+* keep the vars a script sets on all ([#344](https://github.com/OpusProjects/unified-api/issues/344)) ([902ed96](https://github.com/OpusProjects/unified-api/commit/902ed96ad035f436da94dee255eae56a5792c02e))
+* keep the vars of all with groups=matching ([#342](https://github.com/OpusProjects/unified-api/issues/342)) ([5321908](https://github.com/OpusProjects/unified-api/commit/53219080a948dbbb88852000a8ca016f512fa90c))
+* list the hosts in no group under ungrouped ([#345](https://github.com/OpusProjects/unified-api/issues/345)) ([64ed203](https://github.com/OpusProjects/unified-api/commit/64ed203ee7afcbed6e6acce2fae6da757c1f332f))
+* make the Evict cache button of a source's page work ([#355](https://github.com/OpusProjects/unified-api/issues/355)) ([a792f23](https://github.com/OpusProjects/unified-api/commit/a792f23e7925d647f92587c42f10f0de43e58682))
+* make the Kubernetes example start and harden the deploy examples ([#350](https://github.com/OpusProjects/unified-api/issues/350)) ([4d56f6b](https://github.com/OpusProjects/unified-api/commit/4d56f6b6052635b708c4827e7bedfdb39280db9c))
+* stop everything a script started when it times out ([aeffa0b](https://github.com/OpusProjects/unified-api/commit/aeffa0b37d64fe1905783ef5af4397e740003bf4))
+
 ## [0.39.0](https://github.com/OpusProjects/unified-api/compare/v0.38.3...v0.39.0) (2026-12-27)
 
 

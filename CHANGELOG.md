@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.41.0](https://github.com/OpusProjects/unified-api/compare/v0.40.0...v0.41.0) (2026-12-30)
+
+
+### Added
+
+* say which field of a cron schedule is wrong ([#361](https://github.com/OpusProjects/unified-api/issues/361)) ([8550f3c](https://github.com/OpusProjects/unified-api/commit/8550f3cc3acd08b1d90e6bcd32faaa3b142bffc5))
+
+
+### Fixed
+
+* do not store half the output of a cut SSH connection ([#358](https://github.com/OpusProjects/unified-api/issues/358)) ([ee84a90](https://github.com/OpusProjects/unified-api/commit/ee84a904ca455ef2231ec103c5868f5342fbec82))
+
 ## [0.40.0](https://github.com/OpusProjects/unified-api/compare/v0.39.0...v0.40.0) (2026-12-29)
 
 

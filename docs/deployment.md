@@ -346,7 +346,7 @@ docker run -p 8182:8182 \
   -v $(pwd)/secrets/gitlab.json:/run/secrets/gitlab.json:ro \
   -e UNIFIED_API_KEY_AWX -e UNIFIED_API_KEY_FORMS \
   -e D42_USERNAME -e D42_PASSWORD -e NETBOX_TOKEN -e FLEET_SSH_USERNAME \
-  ghcr.io/opusprojects/unified-api:0.40.0
+  ghcr.io/opusprojects/unified-api:0.41.0
 ```
 <!-- x-release-please-end -->
 

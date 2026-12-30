@@ -22,7 +22,7 @@ it in-memory, and serves it via a fast REST API for consumers like AWX and Ansib
   YAML reader — we only ever read YAML — chosen over the libyaml ports, whose
   `unsafe-libyaml` core is unmaintained)
 - utoipa (OpenAPI/Swagger docs)
-- russh (native SSH connector)
+- ssh-rs (native SSH connector, from libs; russh is only for its tests)
 - metrics (`/metrics`; the Prometheus recorder is metrics-rs's)
 
 ## Build & run
@@ -107,7 +107,7 @@ src/
 │       ├── cache/            # memory.rs: CachePort → DashMap; persistence.rs: disk snapshots
 │       ├── config/           # fs.rs: fs_store(dir) = config-rs FsConfigStore + this loader
 │       ├── script.rs         # how every script is run (connectors-rs's Script)
-│       ├── connectors/       # process.rs → script.rs; ssh.rs → russh;
+│       ├── connectors/       # process.rs → script.rs; ssh.rs → ssh-rs;
 │       │                     #   static_inventory.rs → Ansible YAML on disk;
 │       │                     #   remote.rs → another unified-api (federation)
 │       ├── enrichers/        # process.rs: EnricherPort → script.rs

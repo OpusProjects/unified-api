@@ -131,6 +131,7 @@ around the routes and the configuration folder are not this repository's code: t
 | `ssh-rs` | Sessions with other hosts and their `known_hosts` check, one command and how it ended, a script streamed to a host | `adapters::out::connectors::ssh` calls it |
 | `web-rs` | `ApiError`, `ErrorBody`, audit events, the router's layers, the web UI serving, route help from the OpenAPI document, the browsable pages, the sign-in form, the list of credentials | `http::error`, `http::audit`, `http::routes`, `http::spec`, `http::html`, `http::login`, `http::credentials` |
 | `metrics-rs` | The Prometheus recorder, the HTTP and `process_*` metrics, who may read `/metrics` | `http::metrics` calls it |
+| `cron-rs` | Cron expressions, checked when the configuration loads, and their next times | `scheduler` and `config` call it |
 | `config-rs` | The configuration folder: strict YAML, its store, what a reload changed, the configuration API | `domain::yaml`, `http::config`, `ports::config_store`, `adapters::out::config` |
 | `logs-rs` | The start of the log: its level, and text or JSON | `main.rs` calls it |
 

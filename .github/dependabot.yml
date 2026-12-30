@@ -40,6 +40,7 @@ updates:
       - dependency-name: "connectors-rs"
       - dependency-name: "projects-rs"
       - dependency-name: "metrics-rs"
+      - dependency-name: "cron-rs"
       - dependency-name: "ssh-rs"
     # One PR per crate bump, same reasoning as above
     commit-message:

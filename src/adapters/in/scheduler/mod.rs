@@ -1,3 +1,4 @@
+use cron_rs::Cron;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -61,32 +62,6 @@ async fn wait_for_dependency(cache: &dyn CachePort, dependency: &str, budget: Du
 const MAX_JITTER_SECONDS: u64 = 30;
 const MAX_BACKOFF_INTERVALS: u32 = 8;
 
-// Parse a source's `schedule` cron expression. Standard 5-field cron with an
-// OPTIONAL leading seconds field (6 fields), evaluated in UTC — containers
-// run UTC and a schedule that shifts with the host's timezone database is a
-// surprise nobody asked for. Config validation calls this at startup, so a
-// bad expression fails the deploy naming the source, never the first tick.
-pub(crate) fn parse_cron(expression: &str) -> Result<croner::Cron, String> {
-    croner::parser::CronParser::builder()
-        .seconds(croner::parser::Seconds::Optional)
-        .build()
-        .parse(expression)
-        .map_err(|e| e.to_string())
-}
-
-// How long until the schedule's next occurrence after `now`. None when the
-// pattern has no future occurrence at all (croner gives up past year 5000 —
-// practically a misconfiguration).
-fn next_cron_delay(cron: &croner::Cron, now: &jiff::ZonedDateTime) -> Option<Duration> {
-    let next = cron.find_next_occurrence(now, false).ok()?;
-    Duration::try_from(next.duration_since(now)).ok()
-}
-
-// The clock the schedules read: now, in UTC (see parse_cron for why UTC).
-fn utc_now() -> jiff::ZonedDateTime {
-    jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC)
-}
-
 // How a source's sync task paces itself: a fixed interval (jittered, ticks
 // with Skip semantics) or a cron schedule (exact times, deliberately
 // unjittered — "on the hour" was chosen by a person, and shifting it would be
@@ -98,7 +73,7 @@ fn utc_now() -> jiff::ZonedDateTime {
 #[derive(Clone)]
 enum Cadence {
     Interval(u64),
-    Cron(Box<croner::Cron>),
+    Cron(Box<Cron>),
 }
 
 // A per-task offset added before the first tick, so every task does not fire
@@ -581,7 +556,7 @@ pub fn start_sync_tasks(
         // Source built without validation (tests), so it fails loudly rather
         // than silently not scheduling.
         let cadence = match (source.schedule.as_deref(), source.sync_interval_seconds) {
-            (Some(expression), _) => match parse_cron(expression) {
+            (Some(expression), _) => match Cron::parse(expression) {
                 Ok(cron) => {
                     info!(source = %source_id, schedule = %expression, "Source scheduled (cron, UTC)");
                     Cadence::Cron(Box::new(cron))
@@ -693,7 +668,7 @@ pub fn start_sync_tasks(
                             // Recomputed per iteration from the wall clock, so
                             // a long sync cannot drift the schedule: the next
                             // occurrence is whatever the expression says it is
-                            let Some(delay) = next_cron_delay(&cron, &utc_now()) else {
+                            let Some(delay) = cron.next_in() else {
                                 error!(
                                     source = %source_id,
                                     "Cron schedule has no future occurrence — source will NOT sync again"
@@ -746,7 +721,7 @@ pub fn start_project_sync_tasks(
 
     for (project_id, project) in projects {
         let cadence = match (project.schedule.as_deref(), project.sync_interval_seconds) {
-            (Some(expression), _) => match parse_cron(expression) {
+            (Some(expression), _) => match Cron::parse(expression) {
                 Ok(cron) => {
                     info!(project = %project_id, schedule = %expression, "Project scheduled (cron, UTC)");
                     Cadence::Cron(Box::new(cron))
@@ -834,7 +809,7 @@ pub fn start_project_sync_tasks(
                         // first occurrence is in the future by construction,
                         // so the boot clone is never immediately repeated
                         Cadence::Cron(cron) => loop {
-                            let Some(delay) = next_cron_delay(&cron, &utc_now()) else {
+                            let Some(delay) = cron.next_in() else {
                                 error!(project = %project_id, "Cron schedule has no future occurrence — project will NOT re-pull");
                                 return;
                             };
@@ -878,7 +853,7 @@ fn start_enricher_tasks(
 
     for (enricher_id, enricher) in &config.enrichers {
         let cadence = match (enricher.schedule.as_deref(), enricher.sync_interval_seconds) {
-            (Some(expression), _) => match parse_cron(expression) {
+            (Some(expression), _) => match Cron::parse(expression) {
                 Ok(cron) => {
                     info!(
                         enricher = %enricher_id,
@@ -961,7 +936,7 @@ fn start_enricher_tasks(
                             }
                         }
                         Cadence::Cron(cron) => loop {
-                            let Some(delay) = next_cron_delay(&cron, &utc_now()) else {
+                            let Some(delay) = cron.next_in() else {
                                 error!(enricher = %enricher_id, "Cron schedule has no future occurrence — enricher will NOT run again");
                                 return;
                             };
@@ -1088,48 +1063,6 @@ mod tests {
         let start = tokio::time::Instant::now();
         ticker.tick().await;
         assert_eq!(start.elapsed(), Duration::from_secs(6));
-    }
-
-    #[test]
-    fn cron_expressions_parse_in_five_and_six_field_forms() {
-        parse_cron("0 */2 * * *").expect("standard 5-field");
-        parse_cron("*/5 * * * * *").expect("optional leading seconds field");
-        parse_cron("whenever feels right").expect_err("junk must not parse");
-    }
-
-    #[test]
-    fn the_next_cron_delay_is_within_the_expressions_period() {
-        let cron = parse_cron("0 * * * *").expect("hourly");
-        let delay = next_cron_delay(&cron, &utc_now()).expect("always a next hour");
-        assert!(delay > Duration::ZERO);
-        assert!(delay <= Duration::from_secs(3600));
-    }
-
-    // Exact delays from fixed instants, the same chrono gave before the move
-    // to jiff: a leap day, the optional seconds field, a fraction of a second
-    // carried into the delay, and a pattern that never occurs.
-    #[test]
-    fn the_next_cron_delay_from_fixed_instants() {
-        let at = |s: &str| {
-            s.parse::<jiff::Timestamp>()
-                .unwrap()
-                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-        };
-        let delay = |expr, now: &str| next_cron_delay(&parse_cron(expr).unwrap(), &at(now));
-        assert_eq!(
-            delay("0 0 29 2 *", "2024-02-28T23:59:30.5Z"),
-            Some(Duration::from_millis(29_500))
-        );
-        assert_eq!(
-            delay("*/5 * * * * *", "2026-11-17T10:00:03Z"),
-            Some(Duration::from_secs(2))
-        );
-        assert_eq!(
-            delay("30 2 * * *", "2026-11-17T02:30:00Z"),
-            Some(Duration::from_secs(24 * 3600)),
-            "an occurrence exactly now is not the next one"
-        );
-        assert_eq!(delay("0 0 30 2 *", "2026-11-17T10:00:00Z"), None);
     }
 
     // A cron source through the whole machinery: the occurrence fires, the

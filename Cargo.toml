@@ -34,8 +34,8 @@ serde-saphyr = "3"       # pure-Rust YAML reader (no unsafe-libyaml); we only ev
 # sessions, git checkouts and how their pulls go, the web layer (the error
 # shape, audit events, the web UI, the layers around the routes), the
 # configuration folder with its API, the start of the log, running scripts
-# with their Python environments, and the metrics every service has. See its
-# docs/development.md for building against a local checkout.
+# with their Python environments, the cron schedules, and the metrics every
+# service has. See its docs/development.md for building against a local checkout.
 secrets-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
 auth-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
 git-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
@@ -45,18 +45,13 @@ logs-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
 connectors-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
 projects-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
 metrics-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
+cron-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
 # Running commands on hosts over SSH, from the same repository. unified-gitops
 # doesn't use it.
 ssh-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.9.0" }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 utoipa = { version = "6", features = ["axum_extras"] }
-# jiff, not croner's default chrono: chrono is flagged unmaintained
-# (RUSTSEC-2026-0543). jiff 1 is the line croner 5 uses, and croner's API takes
-# its types, so the two move together; "std" for the clock, and no time zone
-# database, since schedules always run in UTC.
-croner = { version = "5.0.0", default-features = false, features = ["jiff"] }
-jiff = { version = "1.0", default-features = false, features = ["std"] }
 
 # The hot-path benches (cache read/serialize, view union): the README's value
 # proposition is performance-shaped, so the claims have numbers behind them.

@@ -4,17 +4,31 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use russh::client;
-use russh::keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use ssh_rs::{
+    ConnectError, End, Endpoint, HostKeys, KnownHosts, Login, Piece, Secret, Session, read_key,
+    stream_command, under_sh,
+};
 use tokio::sync::Semaphore;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout_at};
 use tracing::{debug, error, info, warn};
 
-use super::known_hosts::{HostKeyCheck, KnownHosts};
 use crate::domain::dataset::{Dataset, Group, HostVars};
 use crate::domain::source::HostSpec;
 use crate::ports::connector::{ConnectorError, ConnectorOutput, ConnectorPort, ConnectorResult};
 
+// The first part of the name of the file a streamed script is written to on
+// the host, so that people there know whose it is.
+const SCRIPT_FILE_NAME: &str = "unified-api";
+
+// How much of what a command wrote to stderr is kept: its end, which is where
+// the reason of a failure usually is. A fleet of chatty scripts must not hold
+// it all in memory.
+const STDERR_KEPT: usize = 4 * 1024;
+
+// Gathers from a fleet over SSH. Signing in, checking host keys and running a
+// command are the `ssh-rs` crate's, shared with other services; what is here is
+// this service's: which hosts, how many at a time, what runs on them, and what
+// their output becomes.
 pub struct SshConnector;
 
 impl Default for SshConnector {
@@ -26,73 +40,6 @@ impl Default for SshConnector {
 impl SshConnector {
     pub fn new() -> Self {
         Self
-    }
-}
-
-struct SshClientHandler {
-    // None preserves the historical accept-any behaviour (warned about once
-    // per sync in execute()); Some verifies against the source's
-    // ssh_known_hosts file. The address/port ride along because
-    // check_server_key does not receive them.
-    verification: Option<HostKeyVerification>,
-}
-
-struct HostKeyVerification {
-    known_hosts: Arc<KnownHosts>,
-    address: String,
-    port: u16,
-}
-
-impl client::Handler for SshClientHandler {
-    type Error = russh::Error;
-
-    // Returning Ok(false) makes russh abort the handshake BEFORE
-    // authentication — a mismatched server never sees a signature from our
-    // key. The refusal reaches execute_on_host as russh::Error::UnknownKey.
-    async fn check_server_key(
-        &mut self,
-        server_public_key: &PublicKeyOrCertificate,
-    ) -> Result<bool, Self::Error> {
-        let Some(v) = &self.verification else {
-            // No known_hosts configured: accept any key, as before.
-            return Ok(true);
-        };
-        // russh 0.63 hands the handler either a plain host key or an OpenSSH
-        // certificate. known_hosts verification is defined over plain keys —
-        // trusting a certificate needs a CA model this connector does not
-        // have — so with verification ON, a certificate is refused whole
-        // rather than half-checked.
-        let server_public_key = match server_public_key {
-            PublicKeyOrCertificate::PublicKey { key, .. } => key,
-            PublicKeyOrCertificate::Certificate(_) => {
-                warn!(
-                    host = %v.address,
-                    "server offered an OpenSSH certificate; ssh_known_hosts \
-                     verification covers plain host keys only — refusing to connect"
-                );
-                return Ok(false);
-            }
-        };
-        match v.known_hosts.check(&v.address, v.port, server_public_key) {
-            HostKeyCheck::Known => Ok(true),
-            HostKeyCheck::Unknown => {
-                warn!(
-                    host = %v.address,
-                    offered = %server_public_key.fingerprint(HashAlg::Sha256),
-                    "no known_hosts entry for this host; refusing to connect"
-                );
-                Ok(false)
-            }
-            HostKeyCheck::Changed { expected } => {
-                warn!(
-                    host = %v.address,
-                    offered = %server_public_key.fingerprint(HashAlg::Sha256),
-                    expected = ?expected,
-                    "HOST KEY MISMATCH — refusing to connect (possible MITM, or a reinstalled host whose known_hosts entry is stale)"
-                );
-                Ok(false)
-            }
-        }
     }
 }
 
@@ -136,9 +83,9 @@ impl ConnectorPort for SshConnector {
             // fails the whole sync — silently gathering nothing (every host
             // refused as unknown) would look like a fleet-wide outage, and
             // silently verifying nothing would betray the setting.
-            let known_hosts = match config.get("ssh_known_hosts") {
+            let host_keys = match config.get("ssh_known_hosts") {
                 Some(path) => match tokio::fs::read_to_string(path).await {
-                    Ok(content) => Some(Arc::new(KnownHosts::parse(&content))),
+                    Ok(content) => HostKeys::Known(Arc::new(KnownHosts::parse(&content))),
                     Err(e) => {
                         return Err(ConnectorError {
                             message: format!("Cannot read ssh_known_hosts '{}': {}", path, e),
@@ -153,7 +100,7 @@ impl ConnectorPort for SshConnector {
                          answering on the port is trusted; set ssh_known_hosts on the \
                          source to pin them"
                     );
-                    None
+                    HostKeys::AcceptAny
                 }
             };
 
@@ -187,12 +134,11 @@ impl ConnectorPort for SshConnector {
                 });
             };
 
-            let private_key =
-                russh::keys::decode_secret_key(&key_data, None).map_err(|e| ConnectorError {
-                    message: format!("Failed to decode SSH private key: {}", e),
-                    stderr: String::new(),
-                    exit_code: None,
-                })?;
+            let private_key = read_key(&key_data, None).map_err(|e| ConnectorError {
+                message: format!("Failed to decode SSH private key: {}", e),
+                stderr: String::new(),
+                exit_code: None,
+            })?;
 
             info!(
                 hosts = hosts.len(),
@@ -201,11 +147,27 @@ impl ConnectorPort for SshConnector {
                 "SSH connector starting"
             );
             let facts = plan.facts;
-            let stdin = plan.stdin.map(Arc::new);
-            let command = plan.command;
-
+            // Everything the hosts have in common, shared across the fan-out:
+            // a task only adds the address it dials.
+            let gather = Arc::new(Gather {
+                endpoint: Endpoint {
+                    address: String::new(),
+                    port,
+                    login: Login {
+                        user: username,
+                        secret: Secret::Key(private_key),
+                    },
+                    host_keys,
+                    legacy_algorithms,
+                    // No signs of life asked for: a connection that was cut
+                    // without a word is bounded by the per-host limit.
+                    keepalive: None,
+                },
+                limit: Duration::from_secs(timeout_secs),
+                command: plan.command,
+                stdin: plan.stdin,
+            });
             let semaphore = Arc::new(Semaphore::new(concurrency));
-            let private_key = Arc::new(private_key);
 
             // A JoinSet rather than loose `tokio::spawn` handles: dropping it
             // aborts whatever is still running, and dropping it is exactly what
@@ -217,69 +179,20 @@ impl ConnectorPort for SshConnector {
             // opposite of what a timeout is for.
             let mut tasks = tokio::task::JoinSet::new();
             for spec in hosts {
-                {
-                    let sem = Arc::clone(&semaphore);
-                    let key = Arc::clone(&private_key);
-                    let user = username.clone();
-                    let cmd = command.clone();
-                    let stdin = stdin.clone();
-                    let known_hosts = known_hosts.clone();
+                let sem = Arc::clone(&semaphore);
+                let gather = Arc::clone(&gather);
 
-                    tasks.spawn(async move {
-                        // acquire() only errors if the semaphore is closed, which
-                        // never happens here (it lives for the whole fan-out); skip
-                        // the host rather than panic the task if that ever changes.
-                        let Ok(_permit) = sem.acquire().await else {
-                            warn!(host = %spec.name, "semaphore closed, skipping host");
-                            return (spec.name, None);
-                        };
-
-                        // Try each candidate address in order. A CONNECTION
-                        // failure (timeout, refused, DNS) moves to the next
-                        // candidate; anything after the TCP connect (auth,
-                        // exec) does not — it's the same server answering.
-                        let started = std::time::Instant::now();
-                        for (attempt, address) in spec.addresses.iter().enumerate() {
-                            let result = timeout(
-                                Duration::from_secs(timeout_secs),
-                                execute_on_host(
-                                    address,
-                                    port,
-                                    &user,
-                                    &key,
-                                    &cmd,
-                                    stdin.as_deref().map(Vec::as_slice),
-                                    legacy_algorithms,
-                                    known_hosts.clone(),
-                                ),
-                            )
-                            .await;
-
-                            match result {
-                                Ok(Ok(output)) => {
-                                    debug!(
-                                        host = %spec.name,
-                                        address = %address,
-                                        duration_ms = started.elapsed().as_millis() as u64,
-                                        "Gathered successfully"
-                                    );
-                                    return (spec.name, Some(output));
-                                }
-                                Ok(Err(HostError::Connect(e))) => {
-                                    warn!(host = %spec.name, address = %address, attempt = attempt + 1, error = %e, "SSH connection failed");
-                                }
-                                Err(_elapsed) => {
-                                    warn!(host = %spec.name, address = %address, attempt = attempt + 1, timeout_secs, "SSH connection timed out");
-                                }
-                                Ok(Err(HostError::Other(e))) => {
-                                    warn!(host = %spec.name, address = %address, error = %e, "SSH execution failed");
-                                    return (spec.name, None);
-                                }
-                            }
-                        }
-                        (spec.name, None)
-                    });
-                }
+                tasks.spawn(async move {
+                    // acquire() only errors if the semaphore is closed, which
+                    // never happens here (it lives for the whole fan-out); skip
+                    // the host rather than panic the task if that ever changes.
+                    let Ok(_permit) = sem.acquire().await else {
+                        warn!(host = %spec.name, "semaphore closed, skipping host");
+                        return (spec.name, None);
+                    };
+                    let output = gather.host(&spec).await;
+                    (spec.name, output)
+                });
             }
 
             let mut hostvars: HashMap<String, HostVars> = HashMap::new();
@@ -515,7 +428,7 @@ async fn plan(
                 .await
                 .map_err(|e| fail(format!("Cannot read ssh script '{script_path}': {e}")))?;
             Ok(Plan {
-                command: stream_command(&script, args)
+                command: stream_command(SCRIPT_FILE_NAME, &script, args)
                     .map_err(|e| fail(format!("ssh script '{script_path}': {e}")))?,
                 stdin: Some(script),
                 facts: false,
@@ -527,7 +440,7 @@ async fn plan(
             // the file.
             let script = script_path.as_bytes().to_vec();
             Ok(Plan {
-                command: stream_command(&script, args)
+                command: stream_command(SCRIPT_FILE_NAME, &script, args)
                     .map_err(|e| fail(format!("the connector's script: {e}")))?,
                 stdin: Some(script),
                 facts: false,
@@ -553,297 +466,151 @@ fn facts_command(pattern: &str, args: &[String]) -> String {
     )
 }
 
-// A remote command that /bin/sh runs whatever the account's login shell is
-// (csh and fish cannot read sh syntax): `inner` in single quotes, with `args`
-// quoted after it as $1, $2… The words written into `inner` (a host path, an
-// interpreter from a #! line) are checked to be plain, so it never holds a
-// single quote.
-fn under_sh(inner: &str, args: &[String]) -> String {
-    debug_assert!(!inner.contains('\''), "{inner}");
-    let mut line = format!("exec /bin/sh -c '{inner}' sh");
-    for arg in args {
-        line.push(' ');
-        line.push_str(&shell_quote(arg));
-    }
-    line
+// What one sync does on every host, whichever address answers.
+struct Gather {
+    // Its address is empty: each attempt fills in the one it dials.
+    endpoint: Endpoint,
+    // How long one address gets, for connecting AND running the command.
+    limit: Duration,
+    command: String,
+    stdin: Option<Vec<u8>>,
 }
 
-use crate::domain::connector::shell_quote;
-
-// The remote command that runs a script sent on standard input as a FILE,
-// as it would run from a checkout: the host's /bin/sh writes what arrives to
-// a private temporary file, runs it with the interpreter its #! line names
-// (with that line's flags; env and its own options skipped) or, without one,
-// the account's login shell, as an ssh command line is run, and removes it
-// when the run ends — also when the session is cut by the timeout (HUP).
-// A file, not `sh -c "$script"`: $0, $BASH_SOURCE, __file__ and node's
-// arguments are what the script expects, an argument starting with "-" is
-// never taken for the interpreter's own option, and a `#!/bin/sh -` line
-// works. The script runs with its standard input empty, so nothing in it
-// waits on the connection; and nothing is printed before the whole script
-// has arrived, so the output cannot fill the channel while it is sent.
-fn stream_command(script: &[u8], args: &[String]) -> Result<String, String> {
-    let run = match interpreter(script)? {
-        Some((program, flags)) => {
-            let mut run = program;
-            for flag in flags {
-                run.push(' ');
-                run.push_str(&flag);
-            }
-            run
+impl Gather {
+    // What the command printed on this host; None when it could not be
+    // gathered, with the reason logged.
+    //
+    // Each candidate address is tried in order. A CONNECTION failure (timeout,
+    // refused, DNS) moves to the next one; a refused key or sign-in does not,
+    // since it is the same server answering. Nor does anything after that: the
+    // command was sent, the host may be running it, and another address of the
+    // same host would run it twice.
+    //
+    // The loop is here and not `Session::connect_first`, whose limit covers
+    // only the connection: ssh_connect_timeout_seconds covers the command too,
+    // and every failed attempt has its own line in the log.
+    async fn host(&self, spec: &HostSpec) -> Option<String> {
+        let started = Instant::now();
+        let timeout_secs = self.limit.as_secs();
+        for (attempt, address) in spec.addresses.iter().enumerate() {
+            let deadline = Instant::now() + self.limit;
+            let endpoint = Endpoint {
+                address: address.clone(),
+                ..self.endpoint.clone()
+            };
+            let session = match timeout_at(deadline, Session::connect(&endpoint, None)).await {
+                Ok(Ok(session)) => session,
+                Ok(Err(ConnectError::Unreachable(e))) => {
+                    warn!(host = %spec.name, address = %address, attempt = attempt + 1, error = %e, "SSH connection failed");
+                    continue;
+                }
+                Ok(Err(e)) => {
+                    warn!(host = %spec.name, address = %address, error = %e, "SSH sign-in failed");
+                    return None;
+                }
+                Err(_elapsed) => {
+                    warn!(host = %spec.name, address = %address, attempt = attempt + 1, timeout_secs, "SSH connection timed out");
+                    continue;
+                }
+            };
+            return match timeout_at(deadline, self.run(&session, address)).await {
+                Ok(Ok(output)) => {
+                    debug!(
+                        host = %spec.name,
+                        address = %address,
+                        duration_ms = started.elapsed().as_millis() as u64,
+                        "Gathered successfully"
+                    );
+                    Some(output)
+                }
+                Ok(Err(e)) => {
+                    warn!(host = %spec.name, address = %address, error = %e, "SSH execution failed");
+                    None
+                }
+                Err(_elapsed) => {
+                    warn!(host = %spec.name, address = %address, timeout_secs, "SSH execution timed out");
+                    None
+                }
+            };
         }
-        None => r#""${SHELL:-/bin/sh}""#.to_string(),
-    };
-    // Step by step, on the host:
-    // - files an earlier run left (the timeout cut its session while the
-    //   script hung: sshd sends no signal then, so its trap never ran) are
-    //   removed once a day old; POSIX find only, no -maxdepth, for AIX;
-    // - a private file: mktemp, or where there is none (base AIX) one named
-    //   after this shell, created only if absent (noclobber), mode 600;
-    // - the script, then its size checked against what was sent: a session
-    //   cut mid-send ends `cat` as cleanly as the end of the script does,
-    //   and a part of a script is never run;
-    // - run, standard input empty; the file removed on exit.
-    let size = script.len();
-    Ok(under_sh(
-        &format!(
-            r#"d="${{TMPDIR:-/tmp}}"; find "$d/." ! -name . -prune -name "unified-api.*" -user "$(id -u)" -mtime +0 -exec rm -f {{}} + 2>/dev/null; t=$(mktemp "$d/unified-api.XXXXXX" 2>/dev/null) || {{ t="$d/unified-api.$$"; (set -C; umask 077; : >"$t") || exit 1; }}; trap "rm -f -- \"$t\"" EXIT; trap "exit 129" HUP; trap "exit 130" INT; trap "exit 143" TERM; cat >"$t" || exit 1; [ "$(wc -c <"$t" | tr -d " ")" = {size} ] || {{ echo "unified-api: the script arrived incomplete" >&2; exit 75; }}; {run} "$t" "$@" </dev/null"#
-        ),
-        args,
-    ))
-}
-
-// The interpreter a script's #! line names, and the flags it gives it:
-// `#!/bin/bash -e` is ("/bin/bash", ["-e"]); `#!/usr/bin/env -S python3 -u`
-// is ("python3", ["-u"]). None without a #! line. Every word must be a plain
-// name or flag: it is written into the remote command line.
-fn interpreter(script: &[u8]) -> Result<Option<(String, Vec<String>)>, String> {
-    let first = script.split(|b| *b == b'\n').next().unwrap_or_default();
-    let first = String::from_utf8_lossy(first);
-    let Some(rest) = first.strip_prefix("#!") else {
-        return Ok(None);
-    };
-    let mut words: Vec<&str> = rest.split_whitespace().collect();
-    if words.first().is_some_and(|w| w.ends_with("/env")) {
-        words.remove(0);
-        while words.first().is_some_and(|w| w.starts_with('-')) {
-            words.remove(0);
-        }
+        None
     }
-    let plain = |w: &str| {
-        w.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | '='))
-    };
-    match words.split_first() {
-        Some((program, flags)) if plain(program) && flags.iter().all(|f| plain(f)) => Ok(Some((
-            program.to_string(),
-            flags.iter().map(|f| f.to_string()).collect(),
-        ))),
-        _ => Err(format!(
-            "its #! line '{}' names no plain program",
-            first.trim()
-        )),
-    }
-}
 
-// Failure classification drives the address fallback: only Connect errors
-// (nothing answered) justify trying the next candidate address.
-#[derive(Debug)]
-enum HostError {
-    Connect(String),
-    Other(String),
-}
-
-impl std::fmt::Display for HostError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            HostError::Connect(e) | HostError::Other(e) => write!(f, "{}", e),
-        }
-    }
-}
-
-// Build the client algorithm preferences. The default excludes every SHA-1
-// construct; `ssh_legacy_algorithms: "true"` APPENDS the legacy KEX and MAC
-// algorithms (always last, so a modern server still negotiates the modern
-// ones) for hosts of the OpenSSH 5.x era (EL6) that have no hmac-sha2.
-fn client_config(legacy_algorithms: bool) -> client::Config {
-    let mut config = client::Config::default();
-    if legacy_algorithms {
-        let mut kex = config.preferred.kex.to_vec();
-        kex.extend_from_slice(&[
-            russh::kex::DH_GEX_SHA1,
-            russh::kex::DH_G14_SHA1,
-            russh::kex::DH_G1_SHA1,
-        ]);
-        config.preferred.kex = kex.into();
-
-        let mut mac = config.preferred.mac.to_vec();
-        mac.extend_from_slice(&[russh::mac::HMAC_SHA1_ETM, russh::mac::HMAC_SHA1]);
-        config.preferred.mac = mac.into();
-    }
-    config
-}
-
-// Which RSA signature hashes to attempt, in order. `negotiated` is what
-// best_supported_rsa_hash() returned:
-// - Some(alg): the server advertised server-sig-algs — trust it (covers
-//   both modern servers wanting rsa-sha2 and old ones advertising ssh-rsa)
-// - None: no extension (pre-OpenSSH-7.2, e.g. EL6). Try SHA-256 first —
-//   most servers without the extension still accept it — and fall back to
-//   the legacy SHA-1 signature if the server rejects the auth.
-// Hardcoding None (SHA-1) here is what silently locked us out of every
-// RHEL9-era host while the same key worked with the OpenSSH client.
-fn rsa_hash_candidates(
-    negotiated: Option<Option<russh::keys::HashAlg>>,
-) -> Vec<Option<russh::keys::HashAlg>> {
-    match negotiated {
-        Some(alg) => vec![alg],
-        None => vec![Some(russh::keys::HashAlg::Sha256), None],
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn execute_on_host(
-    host: &str,
-    port: u16,
-    username: &str,
-    key: &Arc<PrivateKey>,
-    command: &str,
-    stdin: Option<&[u8]>,
-    legacy_algorithms: bool,
-    known_hosts: Option<Arc<KnownHosts>>,
-) -> Result<String, HostError> {
-    let ssh_config = client_config(legacy_algorithms);
-
-    let handler = SshClientHandler {
-        verification: known_hosts.map(|kh| HostKeyVerification {
-            known_hosts: kh,
-            address: host.to_string(),
-            port,
-        }),
-    };
-
-    let mut session = client::connect(Arc::new(ssh_config), (host, port), handler)
-        .await
-        .map_err(|e| match e {
-            // Our own handler said no. Classified as Other, not Connect:
-            // the address-fallback loop retries Connect failures on the
-            // next candidate, and a refused key is a decision, not a
-            // network hiccup. The handler already logged the fingerprints.
-            russh::Error::UnknownKey => HostError::Other(format!(
-                "Host key verification failed for {} (see the preceding warning for fingerprints)",
-                host
-            )),
-            e => HostError::Connect(format!("Connection to {} failed: {}", host, e)),
-        })?;
-
-    // Non-RSA keys (ed25519, ecdsa) don't have a signature hash to negotiate;
-    // skipping the lookup also skips its up-to-1s wait for the server's
-    // EXT_INFO message.
-    let hash_candidates = if key.algorithm().is_rsa() {
-        let negotiated = session.best_supported_rsa_hash().await.map_err(|e| {
-            HostError::Other(format!(
-                "Negotiating RSA signature hash with {} failed: {}",
-                host, e
-            ))
-        })?;
-        rsa_hash_candidates(negotiated)
-    } else {
-        vec![None]
-    };
-
-    let mut authenticated = false;
-    for hash_alg in hash_candidates {
-        let auth_ok = session
-            .authenticate_publickey(
-                username,
-                PrivateKeyWithHashAlg::new(Arc::clone(key), hash_alg),
-            )
+    // Runs the command on a session and reads it to its end.
+    //
+    // stdout is kept whole, since it is the data. `Running::finish` would do,
+    // but it has one limit for both outputs, and of stderr only the end is
+    // worth keeping.
+    async fn run(&self, session: &Session, address: &str) -> Result<String, String> {
+        let mut running = session
+            .start(&self.command, self.stdin.clone())
             .await
-            .map_err(|e| HostError::Other(format!("Auth to {} failed: {}", host, e)))?;
-        if auth_ok.success() {
-            authenticated = true;
-            break;
+            .map_err(|e| format!("Exec on {address} failed: {e}"))?;
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        // The last piece is always an End. Without one nothing is known about
+        // the command, which is what Lost means.
+        let mut end = End::Lost;
+        while let Some(piece) = running.next().await {
+            match piece {
+                Piece::Stdout(data) => stdout.extend_from_slice(&data),
+                Piece::Stderr(data) => {
+                    stderr.extend_from_slice(&data);
+                    let excess = stderr.len().saturating_sub(STDERR_KEPT);
+                    stderr.drain(..excess);
+                }
+                Piece::End(how) => end = how,
+            }
         }
-        debug!(host = %host, hash_alg = ?hash_alg, "publickey auth rejected with this signature hash");
+        finish_host_output(stdout, &stderr, end, address)
     }
-
-    if !authenticated {
-        return Err(HostError::Other(format!(
-            "Public key authentication rejected by {}",
-            host
-        )));
-    }
-
-    let channel = session
-        .channel_open_session()
-        .await
-        .map_err(|e| HostError::Other(format!("Channel open on {} failed: {}", host, e)))?;
-
-    channel
-        .exec(true, command)
-        .await
-        .map_err(|e| HostError::Other(format!("Exec on {} failed: {}", host, e)))?;
-    // A script streamed from here: written to the command's standard input,
-    // which is then closed so the interpreter knows the script ended.
-    if let Some(script) = stdin {
-        channel.data(script).await.map_err(|e| {
-            HostError::Other(format!("Sending the script to {} failed: {}", host, e))
-        })?;
-        channel.eof().await.map_err(|e| {
-            HostError::Other(format!("Sending the script to {} failed: {}", host, e))
-        })?;
-    }
-
-    let mut output = Vec::new();
-    let mut exit_status: Option<u32> = None;
-    let mut channel = channel;
-
-    // Read until the channel closes rather than stopping at EOF.
-    //
-    // The exit status arrives as a message of its own, and the protocol fixes no
-    // order between it and EOF — EOF means "no more output", the exit status
-    // means "the process finished", and a command that closes stdout before
-    // exiting produces them the other way round. Breaking on EOF could therefore
-    // return before the status was ever seen, and a command that FAILED was then
-    // reported as a successful gather whose output happens to be an error
-    // message: `parse_host_output` stores that as the host's variables, so the
-    // inventory gains a host described by a shell error rather than a host
-    // marked unreachable (which would have kept its last known good data).
-    //
-    // Waiting for the close costs nothing on a well-behaved server, which sends
-    // it immediately, and a server that never closes is bounded by the per-host
-    // timeout this function is already called under.
-    while let Some(message) = channel.wait().await {
-        match message {
-            russh::ChannelMsg::Data { data } => output.extend_from_slice(&data),
-            russh::ChannelMsg::ExitStatus {
-                exit_status: status,
-            } => exit_status = Some(status),
-            _ => {}
-        }
-    }
-
-    finish_host_output(output, exit_status, host)
 }
 
-// What a finished channel amounts to. Separated from the read loop so the rule
+// What a finished command amounts to. Separated from the reading so the rule
 // can be tested without an SSH server.
 //
-// No status reported at all is treated as success: some servers never send one,
-// and that was the behaviour before this was checked properly — newly failing
-// every host on such a server would be a worse bug than the one being fixed.
+// Whether it is a success depends on how it ended, never on stderr: a script
+// that warns there and exits with 0 has gathered. What it wrote there is in
+// the error of one that failed, and in the log at DEBUG otherwise.
 fn finish_host_output(
-    output: Vec<u8>,
-    exit_status: Option<u32>,
+    stdout: Vec<u8>,
+    stderr: &[u8],
+    end: End,
     host: &str,
-) -> Result<String, HostError> {
-    match exit_status {
-        Some(status) if status != 0 => Err(HostError::Other(format!(
-            "Command on {} exited with status {}",
-            host, status
-        ))),
-        _ => Ok(String::from_utf8_lossy(&output).to_string()),
+) -> Result<String, String> {
+    let stderr = String::from_utf8_lossy(stderr);
+    let stderr = stderr.trim();
+    let failed = match end {
+        End::Code(0) => None,
+        End::Code(status) => Some(format!("Command on {host} exited with status {status}")),
+        // The output may be cut anywhere, and half of it can still read as
+        // facts: a host with a part of its data, and nothing that says so.
+        End::Lost => Some(format!(
+            "Connection to {host} was lost before the command ended"
+        )),
+        End::Refused => Some(format!("{host} refused to run the command")),
+        // Some servers never say how a command ended. That was a success
+        // before this was checked properly, and newly failing every host on
+        // such a server would be worse than believing it: the channel was
+        // closed in order, so the output is whole.
+        End::NoStatus => None,
+        // Counted as a success too, as it has always been, but said aloud:
+        // the output of a killed command may not be all of it.
+        End::Signal(signal) => {
+            warn!(host = %host, signal = %signal, "the command was ended by a signal, its output may be incomplete");
+            None
+        }
+    };
+    match failed {
+        // {:?} keeps it on one line of the log, whatever it holds
+        Some(why) if !stderr.is_empty() => Err(format!("{why}, stderr: {stderr:?}")),
+        Some(why) => Err(why),
+        None => {
+            if !stderr.is_empty() {
+                debug!(host = %host, stderr = ?stderr, "the command wrote to stderr");
+            }
+            Ok(String::from_utf8_lossy(&stdout).into_owned())
+        }
     }
 }
 
@@ -939,38 +706,6 @@ mod tests {
         assert_eq!(names, vec!["a.example", "b.example", "c.example"]);
         // static form: each host's only candidate is its own name
         assert_eq!(hosts[0].addresses, vec!["a.example".to_string()]);
-    }
-
-    #[test]
-    fn rsa_candidates_trust_the_server_advertisement() {
-        use russh::keys::HashAlg;
-        // modern server advertising rsa-sha2-512
-        assert_eq!(
-            rsa_hash_candidates(Some(Some(HashAlg::Sha512))),
-            vec![Some(HashAlg::Sha512)]
-        );
-        // old server advertising only ssh-rsa: SHA-1, and ONLY SHA-1
-        assert_eq!(rsa_hash_candidates(Some(None)), vec![None]);
-    }
-
-    #[test]
-    fn rsa_candidates_without_extension_try_sha256_then_sha1() {
-        use russh::keys::HashAlg;
-        assert_eq!(rsa_hash_candidates(None), vec![Some(HashAlg::Sha256), None]);
-    }
-
-    #[test]
-    fn legacy_algorithms_flag_appends_sha1_kex_and_macs() {
-        let modern = client_config(false);
-        assert!(!modern.preferred.kex.contains(&russh::kex::DH_G14_SHA1));
-        assert!(!modern.preferred.mac.contains(&russh::mac::HMAC_SHA1));
-
-        let legacy = client_config(true);
-        assert!(legacy.preferred.kex.contains(&russh::kex::DH_G14_SHA1));
-        assert!(legacy.preferred.mac.contains(&russh::mac::HMAC_SHA1));
-        // appended at the END: a modern server still picks the modern ones
-        assert_eq!(legacy.preferred.kex.first(), modern.preferred.kex.first());
-        assert_eq!(legacy.preferred.mac.first(), modern.preferred.mac.first());
     }
 
     #[test]
@@ -1079,10 +814,14 @@ mod tests {
         assert!(err.message.contains("matched none"), "{}", err.message);
     }
 
+    // One finished command, without anything on stderr.
+    fn finished(stdout: &[u8], end: End) -> Result<String, String> {
+        finish_host_output(stdout.to_vec(), b"", end, "web01.example")
+    }
+
     #[test]
     fn a_zero_exit_status_yields_the_output() {
-        let result = finish_host_output(b"{\"a\": 1}".to_vec(), Some(0), "web01.example");
-        assert_eq!(result.unwrap(), "{\"a\": 1}");
+        assert_eq!(finished(b"{\"a\": 1}", End::Code(0)).unwrap(), "{\"a\": 1}");
     }
 
     // The bug this rule exists for: the command failed, but it had written
@@ -1090,32 +829,46 @@ mod tests {
     // facts, so a broken command became a host described by its own error text.
     #[test]
     fn a_failed_command_is_an_error_even_when_it_produced_output() {
-        let result = finish_host_output(
-            b"bash: /etc/ansible/facts.d: No such file".to_vec(),
-            Some(127),
-            "web01.example",
-        );
-        let error = result.expect_err("a non-zero exit status must fail the host");
-        assert!(error.to_string().contains("127"), "error was: {}", error);
-        assert!(
-            error.to_string().contains("web01.example"),
-            "error was: {}",
-            error
-        );
+        let error = finished(b"bash: /etc/ansible/facts.d: No such file", End::Code(127))
+            .expect_err("a non-zero exit status must fail the host");
+        assert_eq!(error, "Command on web01.example exited with status 127");
+    }
+
+    // The same for a connection that was cut: what had arrived is not the
+    // host's data, even when it happens to be valid.
+    #[test]
+    fn a_lost_connection_and_a_refused_command_are_errors() {
+        let lost = finished(b"{\"a\": 1}", End::Lost).unwrap_err();
+        assert!(lost.contains("web01.example was lost"), "{lost}");
+        let refused = finished(b"", End::Refused).unwrap_err();
+        assert!(refused.contains("refused to run"), "{refused}");
     }
 
     // Some servers never send an exit status. Failing every host on one of those
-    // would be a worse bug than the one this check fixes.
+    // would be a worse bug than the one this check fixes. A signal has always
+    // counted the same.
     #[test]
     fn no_reported_exit_status_is_not_a_failure() {
-        let result = finish_host_output(b"{\"a\": 1}".to_vec(), None, "web01.example");
-        assert_eq!(result.unwrap(), "{\"a\": 1}");
+        for end in [End::NoStatus, End::Signal("KILL".to_string())] {
+            assert_eq!(finished(b"{\"a\": 1}", end).unwrap(), "{\"a\": 1}");
+        }
+    }
+
+    // stderr explains a failure and never makes one.
+    #[test]
+    fn stderr_is_in_the_error_and_does_not_decide() {
+        let with_stderr =
+            |end| finish_host_output(b"{}".to_vec(), b"no such\nfile\n", end, "web01.example");
+        assert_eq!(with_stderr(End::Code(0)).unwrap(), "{}");
+        assert_eq!(
+            with_stderr(End::Code(1)).unwrap_err(),
+            r#"Command on web01.example exited with status 1, stderr: "no such\nfile""#
+        );
     }
 
     #[test]
     fn output_that_is_not_utf8_is_kept_lossily_rather_than_failing() {
-        let result = finish_host_output(vec![0x7b, 0xff, 0x7d], Some(0), "web01.example");
-        assert!(result.is_ok());
+        assert!(finished(&[0x7b, 0xff, 0x7d], End::Code(0)).is_ok());
     }
 
     #[test]
@@ -1149,51 +902,8 @@ mod tests {
 
     // Runs a remote command as an ssh server would, here: through /bin/sh
     // (standing in for the login shell), with `stdin` on its standard input
-    // and temporary files under `tmp`.
-    fn run_remote(command: &str, stdin: &[u8], tmp: &std::path::Path) -> String {
-        use std::io::Write;
-        let mut child = std::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg(command)
-            .env("TMPDIR", tmp)
-            .env("SHELL", "/bin/sh")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(stdin).unwrap();
-        let output = child.wait_with_output().unwrap();
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    }
-
-    #[test]
-    fn a_streamed_script_runs_as_a_file_and_leaves_none() {
-        let tmp = tempfile::tempdir().unwrap();
-        let args = ["--x".to_string(), "it's".to_string()];
-        let run = |script: &str| {
-            run_remote(
-                &stream_command(script.as_bytes(), &args).unwrap(),
-                script.as_bytes(),
-                tmp.path(),
-            )
-        };
-        // A command reading standard input cannot swallow what follows it;
-        // arguments arrive whole, starting with "-" or holding a quote.
-        assert_eq!(
-            run("echo start\ncat\nread x\necho \"after $1 $2\"\n"),
-            "start\nafter --x it's\n"
-        );
-        // As a file: $0 names it, and a `#!/bin/sh -` line works.
-        assert!(
-            run("#!/bin/sh -\ncase $0 in */unified-api.*) echo file;; esac\n").contains("file")
-        );
-        // perl takes its arguments as arguments, never as its own switches.
-        assert_eq!(run("#!/usr/bin/perl\nprint \"@ARGV\\n\";\n"), "--x it's\n");
-        // Nothing is left behind.
-        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
-    }
-
-    fn run_remote_with(
+    // and temporary files under `tmp`. A `path` replaces the PATH.
+    fn run_remote(
         command: &str,
         stdin: &[u8],
         tmp: &std::path::Path,
@@ -1221,18 +931,6 @@ mod tests {
     }
 
     #[test]
-    fn a_script_cut_short_on_the_way_is_never_run() {
-        let tmp = tempfile::tempdir().unwrap();
-        let script = b"echo first\necho second\n";
-        let command = stream_command(script, &[]).unwrap();
-        // The session ends after half of it: nothing of it runs.
-        let (code, out) = run_remote_with(&command, &script[..10], tmp.path(), None);
-        assert_eq!(code, 75);
-        assert_eq!(out, "");
-        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
-    }
-
-    #[test]
     fn a_host_without_mktemp_still_runs_the_script() {
         let tmp = tempfile::tempdir().unwrap();
         // A PATH with what the command needs, but no mktemp.
@@ -1246,8 +944,8 @@ mod tests {
             std::os::unix::fs::symlink(found, bin.path().join(tool)).unwrap();
         }
         let script = b"echo ran\n";
-        let command = stream_command(script, &[]).unwrap();
-        let (code, out) = run_remote_with(&command, script, tmp.path(), Some(bin.path()));
+        let command = stream_command(SCRIPT_FILE_NAME, script, &[]).unwrap();
+        let (code, out) = run_remote(&command, script, tmp.path(), Some(bin.path()));
         assert_eq!((code, out.as_str()), (0, "ran\n"));
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
@@ -1267,8 +965,8 @@ mod tests {
             .set_modified(two_days)
             .unwrap();
         let script = b"echo ok\n";
-        let (code, _) = run_remote_with(
-            &stream_command(script, &[]).unwrap(),
+        let (code, _) = run_remote(
+            &stream_command(SCRIPT_FILE_NAME, script, &[]).unwrap(),
             script,
             tmp.path(),
             None,
@@ -1276,24 +974,6 @@ mod tests {
         assert_eq!(code, 0);
         assert!(!old.exists(), "a day-old leftover goes");
         assert!(fresh.exists(), "a run still going keeps its file");
-    }
-
-    #[test]
-    fn the_interpreter_comes_from_the_hash_bang_line() {
-        let cmd = |script: &[u8]| stream_command(script, &[]).unwrap();
-        // No #! line: the account's login shell, as an ssh command line.
-        assert!(cmd(b"echo hi\n").contains(r#""${SHELL:-/bin/sh}" "$t""#));
-        // Flags kept; env and its own options skipped.
-        assert!(cmd(b"#!/bin/bash -e\n").contains(r#"/bin/bash -e "$t""#));
-        assert!(cmd(b"#!/usr/bin/env -S python3 -u\n").contains(r#"python3 -u "$t""#));
-        // Whatever the login shell, /bin/sh runs it.
-        assert!(cmd(b"echo hi\n").starts_with("exec /bin/sh -c '"));
-        // Not a plain program name: refused.
-        assert!(
-            stream_command(b"#!/bin/sh; rm -rf /\n", &[])
-                .unwrap_err()
-                .contains("no plain program")
-        );
     }
 
     #[test]
@@ -1314,10 +994,11 @@ mod tests {
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         let pattern = format!("{}/*.fact", dir.path().display());
-        let output = run_remote(
+        let (_, output) = run_remote(
             &facts_command(&pattern, &["--json".into()]),
             b"",
             tmp.path(),
+            None,
         );
         let facts = parse_facts_output(&output);
         assert_eq!(facts["owner"], serde_json::json!({"team": "a"}));
@@ -1327,7 +1008,8 @@ mod tests {
         // one whose name is only an extension keeps its name.
         assert!(!facts.contains_key(".local"));
         let local = format!("{}/.local.fact", dir.path().display());
-        let named = parse_facts_output(&run_remote(&facts_command(&local, &[]), b"", tmp.path()));
+        let (_, output) = run_remote(&facts_command(&local, &[]), b"", tmp.path(), None);
+        let named = parse_facts_output(&output);
         assert_eq!(named[".local"], serde_json::json!({"x": 1}));
     }
 }

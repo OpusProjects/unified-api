@@ -3234,6 +3234,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ssh-rs"
+version = "0.8.0"
+source = "git+https://github.com/OpusProjects/libs?branch=feat%2Fssh-rs#a7edc6f991460151ed87b7f4c226611cc3ceb0e7"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "getrandom 0.4.3",
+ "hmac",
+ "russh",
+ "serde_json",
+ "sha1",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3646,7 +3662,6 @@ version = "0.40.0"
 dependencies = [
  "auth-rs",
  "axum",
- "base64 0.23.1",
  "bytes",
  "config-rs",
  "connectors-rs",
@@ -3655,7 +3670,6 @@ dependencies = [
  "dashmap",
  "futures",
  "git-rs",
- "hmac",
  "http-body-util",
  "jiff",
  "logs-rs",
@@ -3668,8 +3682,8 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "sha1",
  "sha2",
+ "ssh-rs",
  "tempfile",
  "tokio",
  "tower",

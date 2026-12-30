@@ -15,26 +15,16 @@ publish = false
 
 [dependencies]
 axum = "0.8"
-# Decodes the hashed entries of an SSH known_hosts file. default-features =
-# false drops base64's default `simd-unsafe` feature: the entries are short,
-# so the SIMD engines' unsafe code buys nothing here.
-base64 = { version = "0.23", default-features = false, features = ["std"] }
 bytes = "1"              # cheaply cloneable byte buffer (shared, not copied)
 dashmap = "6"
-# Hashed known_hosts entries (|1|salt|hash) are HMAC-SHA1 of the hostname.
-# Both crates are already in the tree as russh dependencies — pinning the
-# same versions adds no new code to the build.
-hmac = "0.13"
-sha1 = "0.11"
 # Content hashes for the configuration API: a file's ETag is the sha256 of
 # its bytes, so a write can be refused when someone else changed it first.
-# Same digest generation as sha1 above, and already in the tree transitively.
+# Already in the tree transitively.
 sha2 = "0.11"
 metrics = "0.25.1"
 # Remote connector (federation): fetch datasets from other unified-api
 # instances. rustls instead of openssl to keep the build self-contained.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
-russh = "0.67.1"
 serde = { version = "1", features = ["derive", "rc"] }   # rc: Serialize/Deserialize for Arc<T>
 serde_json = "1"
 serde-saphyr = "3"       # pure-Rust YAML reader (no unsafe-libyaml); we only ever read YAML
@@ -55,6 +45,10 @@ logs-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
 connectors-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
 projects-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
 metrics-rs = { git = "https://github.com/OpusProjects/libs", tag = "v0.8.0" }
+# Running commands on hosts over SSH, from the same repository. On the branch of
+# its pull request until the first release that has it: then it names the same
+# tag as the others.
+ssh-rs = { git = "https://github.com/OpusProjects/libs", branch = "feat/ssh-rs" }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 utoipa = { version = "6", features = ["axum_extras"] }
@@ -86,8 +80,8 @@ criterion = "0.8"
 # microseconds instead of making the suite wait
 tokio = { version = "1", features = ["test-util"] }
 # The SSH connector's integration tests run an in-process russh SERVER, so
-# the suite needs no sshd and no network. Same version as the main
-# dependency — Cargo unifies them.
+# the suite needs no sshd and no network. The version ssh-rs has, so that only
+# one is built.
 russh = "0.67.1"
 tempfile = "3"
 tower = { version = "0.5", default-features = false, features = ["util"] }   # to call the app as a service (no TCP)

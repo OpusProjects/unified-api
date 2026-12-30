@@ -465,7 +465,7 @@ Then remove `gather_mode` and `fact_path` from the sources' `config`.
 | `hosts` | — | Comma-separated hostnames to connect to |
 | `port` | `22` | SSH port |
 | `concurrency` | `50` | Max parallel connections (tokio semaphore) |
-| `ssh_connect_timeout_seconds` | `30` | Per-host connection/exec timeout |
+| `ssh_connect_timeout_seconds` | `30` | Limit for one address of a host: connecting to it and running the command there |
 | `ssh_legacy_algorithms` | `false` | `"true"` additionally offers SHA-1 KEX/MACs (appended last, modern servers still pick modern ones) for OpenSSH 5.x-era hosts (EL6) that lack `hmac-sha2` |
 | `ssh_known_hosts` | — | Path to an OpenSSH `known_hosts` file. When set, every server key is checked against it **before authentication**: an unknown or mismatched host is refused (it lands in `unreachable`, so its last known data is kept), and the refusal logs both fingerprints. A server presenting an OpenSSH host *certificate* is refused too — verification is defined over plain host keys. Unset = any server key is accepted, and every sync warns about it |
 
@@ -526,9 +526,17 @@ Semantics:
   skipped with a warning), or the fallback combos `ansible_host_then_hostname`
   / `hostname_then_ansible_host`. With a fallback, candidates are tried in
   order and a **connection** failure (timeout, refused, DNS) moves to the next
-  one — an authentication failure does not (it's the same server answering).
+  one — an authentication failure does not (it's the same server answering), nor
+  does anything that happens once the command was sent, so it never runs twice.
   Results are always keyed under the inventory hostname, whichever address
   connected.
+
+**What counts as gathered:** a command that exits with `0`, whatever it wrote to
+stderr. Any other exit status fails the host, and so does a connection lost
+before the command ended, even when what had arrived reads as valid facts: the
+host is `unreachable` for that sync and keeps its last known data. The end of
+stderr is in the WARN of a command that failed, and at DEBUG otherwise. A server
+that closes the command without saying how it ended counts as a success.
 
 **Finding the troublemakers:** every failed attempt logs a WARN with the host,
 the address tried and the attempt number; successful hosts log their duration

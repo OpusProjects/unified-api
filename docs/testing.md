@@ -48,7 +48,7 @@ What has to be on the machine before the suite will run.
 
 | Layer | Where | What it covers |
 |---|---|---|
-| **Unit tests** | `#[cfg(test)]` modules inside `src/` | Focused logic close to the code — config loading (`config.rs`), what a key may touch (`adapters/in/http/auth.rs`), TTL/cache-entry rules (`domain/cache_entry.rs`), the DashMap cache (`adapters/out/cache/memory.rs`), the secrets chain wiring (`adapters/out/secrets/mod.rs`; the resolvers themselves are tested in auth-rs), the SSH connector (`adapters/out/connectors/ssh.rs`) |
+| **Unit tests** | `#[cfg(test)]` modules inside `src/` | Focused logic close to the code — config loading (`config.rs`), what a key may touch (`adapters/in/http/auth.rs`), TTL/cache-entry rules (`domain/cache_entry.rs`), the DashMap cache (`adapters/out/cache/memory.rs`), the secrets chain wiring (`adapters/out/secrets/mod.rs`; the resolvers themselves are tested in auth-rs), the SSH connector (`adapters/out/connectors/ssh.rs`; signing in and `known_hosts` are tested in ssh-rs) |
 | **Integration tests** | `tests/*.rs` | The app assembled through `AppBuilder`, exercised end to end |
 
 The integration files:
@@ -60,7 +60,7 @@ The integration files:
 | `tests/sync_test.rs` | Sync and enrich use cases — scopes, sync modes, TTLs, timeouts |
 | `tests/on_demand_refresh_test.rs` | `?refresh=true`: the TTL gate, coalescing and the load ceiling, counted in real gathers |
 | `tests/views_test.rs` | Views: which member pays for a gather, the unclaimed-host 404, the read-only refusals |
-| `tests/ssh_connector_test.rs` | The SSH connector against an in-process russh server: host key verification (recorded/changed/unknown keys) and the accept-any default; the sample `tests/adapters/out/connectors/ssh/osinfo.sh` streamed to the interpreter its `#!` names, a missing script, and files on the host read as facts |
+| `tests/ssh_connector_test.rs` | The SSH connector against an in-process russh server: host key verification (recorded/changed/unknown keys) and the accept-any default; the sample `tests/adapters/out/connectors/ssh/osinfo.sh` streamed to the interpreter its `#!` names, a missing script, and files on the host read as facts; a connection lost half-way, a command out of time and which address of a host is tried |
 | `tests/remote_connector_test.rs` | Federation: the remote connector against a stub upstream |
 | `tests/static_inventory_test.rs` | Ansible YAML inventories read from disk |
 | `tests/git_test.rs` | Project checkouts through the git CLI adapter |

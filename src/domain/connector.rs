@@ -117,12 +117,6 @@ impl Location {
 // may not set it itself (SourceDef::resolve refuses it).
 pub const SSH_LOCATION_CONFIG_KEY: &str = "ssh_location";
 
-// A value as one shell word, whatever it holds: in single quotes, each
-// single quote closed, escaped and reopened.
-pub fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', r"'\''"))
-}
-
 // What a shell pattern is made of: a script here is one file, so a path
 // with one of these belongs on the hosts.
 fn is_pattern(path: &str) -> bool {

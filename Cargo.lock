@@ -168,8 +168,8 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auth-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "axum",
  "dashmap",
@@ -512,8 +512,8 @@ checksum = "cc14f565cf027a105f7a44ccf9e5b424348421a1d8952a8fc9d499d313107789"
 
 [[package]]
 name = "config-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "auth-rs",
  "axum",
@@ -528,8 +528,8 @@ dependencies = [
 
 [[package]]
 name = "connectors-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "rustix",
  "serde",
@@ -968,7 +968,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1195,8 +1195,8 @@ dependencies = [
 
 [[package]]
 name = "git-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "base64 0.23.1",
  "tokio",
@@ -1717,8 +1717,8 @@ checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
 name = "logs-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -1797,8 +1797,8 @@ dependencies = [
 
 [[package]]
 name = "metrics-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "auth-rs",
  "axum",
@@ -2322,8 +2322,8 @@ dependencies = [
 
 [[package]]
 name = "projects-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "dashmap",
  "git-rs",
@@ -2402,7 +2402,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2749,7 +2749,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2880,8 +2880,8 @@ dependencies = [
 
 [[package]]
 name = "secrets-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "reqwest",
  "serde",
@@ -2936,7 +2936,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34d6267b8456f3b735f8b11b9ac358f269f18fddcc948ec588f0fa64cfc230fe"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -3234,6 +3234,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ssh-rs"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "getrandom 0.4.3",
+ "hmac",
+ "russh",
+ "serde_json",
+ "sha1",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3297,7 +3313,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3646,7 +3662,6 @@ version = "0.40.0"
 dependencies = [
  "auth-rs",
  "axum",
- "base64 0.23.1",
  "bytes",
  "config-rs",
  "connectors-rs",
@@ -3655,7 +3670,6 @@ dependencies = [
  "dashmap",
  "futures",
  "git-rs",
- "hmac",
  "http-body-util",
  "jiff",
  "logs-rs",
@@ -3668,8 +3682,8 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "sha1",
  "sha2",
+ "ssh-rs",
  "tempfile",
  "tokio",
  "tower",
@@ -3862,8 +3876,8 @@ dependencies = [
 
 [[package]]
 name = "web-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "auth-rs",
  "axum",
@@ -3928,7 +3942,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

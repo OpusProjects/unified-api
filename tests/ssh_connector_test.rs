@@ -5,18 +5,23 @@
 // What is covered end to end: host key verification (the recorded key
 // gathers; a mismatched or unknown key is refused BEFORE authentication and
 // the host lands in `unreachable`, keeping its last known data upstream),
-// the accept-any behaviour when no known_hosts is configured, and the two
-// connector locations: a script here streamed to the host's interpreter,
-// and files on the host read as facts.
+// the accept-any behaviour when no known_hosts is configured, the two
+// connector locations (a script here streamed to the host's interpreter, and
+// files on the host read as facts), and what a connection lost half-way or a
+// command out of time does: the host fails, and nothing runs twice.
+//
+// The protocol itself (sign-in, algorithms, the format of known_hosts) is
+// tested in the ssh-rs crate.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId};
+use tokio::sync::Notify;
 
 use unified_api::adapters::out::connectors::ssh::SshConnector;
 use unified_api::ports::connector::{ConnectorOutput, ConnectorPort};
@@ -45,17 +50,34 @@ VhOywZ7lu/u6xmtxrOepAAAABmNsaWVudAECAwQFBgc=
 const OTHER_PUBLIC: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKz+d7teqxdefYuytF921PeNhFlO0SDtXy57BMwsJWLh";
 
-// Accepts any public key auth. Without `echo`, answers every exec with one
-// JSON object and a clean exit — the shape parse_host_output stores as host
-// vars. With it, plays a host: a script on standard input is answered once
-// the input ends, with the command and the script it got; the facts loop is
-// answered with two facts files, one JSON and one INI.
+// How the server answers a command.
+#[derive(Clone, Copy, PartialEq)]
+enum Plays {
+    // One JSON object and a clean exit — the shape parse_host_output stores
+    // as host vars.
+    Json,
+    // A host: a script on standard input is answered once the input ends,
+    // with the command and the script it got; the facts loop is answered with
+    // two facts files, one JSON and one INI.
+    Echo,
+    // The same JSON object as Json, and then the connection is cut without a
+    // word: no exit status, no close.
+    Cut,
+    // Nothing at all: a command that never ends.
+    Silent,
+}
+
+// Accepts any public key auth, and answers every exec as `plays` says.
 struct TestServer {
     auth_attempted: Arc<AtomicBool>,
+    // How many commands it was sent.
+    commands: Arc<AtomicUsize>,
+    // Told when the connection under this session has to be cut.
+    cut: Arc<Notify>,
     // The server half of the session channel; dropping it would close the
     // channel under the client, so it is parked here for the handler's life.
     channel: Option<Channel<Msg>>,
-    echo: bool,
+    plays: Plays,
     command: String,
     stdin: Vec<u8>,
 }
@@ -105,8 +127,21 @@ impl server::Handler for TestServer {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
-        if !self.echo {
-            return self.answer(channel, b"{\"probe\": true}".to_vec(), session);
+        self.commands.fetch_add(1, Ordering::SeqCst);
+        match self.plays {
+            Plays::Json => return self.answer(channel, b"{\"probe\": true}".to_vec(), session),
+            Plays::Cut => {
+                session.data(channel, b"{\"probe\": true}".to_vec())?;
+                // A moment later, so that what was printed has arrived.
+                let cut = Arc::clone(&self.cut);
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    cut.notify_one();
+                });
+                return Ok(());
+            }
+            Plays::Silent => return Ok(()),
+            Plays::Echo => {}
         }
         self.command = String::from_utf8_lossy(command).into_owned();
         if self.command.contains("for f in ") {
@@ -133,7 +168,7 @@ impl server::Handler for TestServer {
         channel: ChannelId,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        if !self.echo {
+        if self.plays != Plays::Echo {
             return Ok(());
         }
         let body = serde_json::json!({
@@ -147,10 +182,14 @@ impl server::Handler for TestServer {
 // Bind on an ephemeral loopback port and serve connections until the test
 // ends (the listener task dies with the runtime).
 async fn start_server(auth_attempted: Arc<AtomicBool>) -> SocketAddr {
-    serve(auth_attempted, false).await
+    serve(auth_attempted, Arc::default(), Plays::Json).await
 }
 
-async fn serve(auth_attempted: Arc<AtomicBool>, echo: bool) -> SocketAddr {
+async fn serve(
+    auth_attempted: Arc<AtomicBool>,
+    commands: Arc<AtomicUsize>,
+    plays: Plays,
+) -> SocketAddr {
     let key = russh::keys::decode_secret_key(SERVER_KEY, None).unwrap();
     let mut config = server::Config::default();
     config.keys = vec![key];
@@ -161,19 +200,32 @@ async fn serve(auth_attempted: Arc<AtomicBool>, echo: bool) -> SocketAddr {
 
     tokio::spawn(async move {
         loop {
-            let Ok((socket, _)) = listener.accept().await else {
+            let Ok((mut socket, _)) = listener.accept().await else {
                 break;
             };
             let config = Arc::clone(&config);
+            let cut = Arc::new(Notify::new());
             let handler = TestServer {
                 auth_attempted: Arc::clone(&auth_attempted),
+                commands: Arc::clone(&commands),
+                cut: Arc::clone(&cut),
                 channel: None,
-                echo,
+                plays,
                 command: String::new(),
                 stdin: Vec::new(),
             };
+            // The session speaks over a pipe in memory, copied to and from the
+            // socket by this task: ending the copy closes the socket under a
+            // session that never says goodbye, as a network failure does.
+            let (inside, mut outside) = tokio::io::duplex(64 * 1024);
             tokio::spawn(async move {
-                if let Ok(session) = server::run_stream(config, socket, handler).await {
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut socket, &mut outside) => {}
+                    () = cut.notified() => {}
+                }
+            });
+            tokio::spawn(async move {
+                if let Ok(session) = server::run_stream(config, inside, handler).await {
                     let _ = session.await;
                 }
             });
@@ -334,7 +386,7 @@ async fn an_unreadable_known_hosts_file_fails_the_sync_loudly() {
 // arguments it is given, and what came back.
 // None: a connector that writes its script inline, handed over as the path.
 async fn gather_at(location: Option<&str>, path: &str, args: &[String]) -> ConnectorOutput {
-    let addr = serve(Arc::new(AtomicBool::new(false)), true).await;
+    let addr = serve(Arc::default(), Arc::default(), Plays::Echo).await;
     let dir = tempfile::tempdir().unwrap();
     let key_path = dir.path().join("client_key");
     std::fs::write(&key_path, CLIENT_KEY).unwrap();
@@ -385,6 +437,8 @@ async fn a_script_here_is_streamed_to_the_interpreter_it_names() {
         "{command}"
     );
     assert!(command.ends_with(r"sh '--short' 'it'\''s'"), "{command}");
+    // The file on the host says whose it is.
+    assert!(command.contains("/unified-api.XXXXXX"), "{command}");
     // The file itself, byte for byte, over the connection: nothing written
     // on the host.
     assert_eq!(host["script"], std::fs::read_to_string(script).unwrap());
@@ -392,7 +446,7 @@ async fn a_script_here_is_streamed_to_the_interpreter_it_names() {
 
 #[tokio::test]
 async fn a_missing_script_here_fails_the_sync_naming_it() {
-    let addr = serve(Arc::new(AtomicBool::new(false)), true).await;
+    let addr = serve(Arc::default(), Arc::default(), Plays::Echo).await;
     let config: HashMap<String, String> = HashMap::from([
         ("hosts".into(), "127.0.0.1".into()),
         ("port".into(), addr.port().to_string()),
@@ -434,4 +488,63 @@ async fn an_inline_script_is_streamed_like_a_file() {
     assert!(command.contains(r#""${SHELL:-/bin/sh}" "$t""#), "{command}");
     assert!(command.ends_with("sh '--all'"), "{command}");
     assert_eq!(host["script"], script);
+}
+
+// One host known by several addresses, as hosts_from_source gives it, against
+// a server that plays `plays`: what came back, and how many commands it got.
+async fn gather_from(addresses: &[&str], plays: Plays, limit: &str) -> (ConnectorOutput, usize) {
+    let commands = Arc::new(AtomicUsize::new(0));
+    let addr = serve(Arc::default(), Arc::clone(&commands), plays).await;
+    let dir = tempfile::tempdir().unwrap();
+    let key_path = dir.path().join("client_key");
+    std::fs::write(&key_path, CLIENT_KEY).unwrap();
+    let spec = serde_json::json!([{"name": "web01.example.com", "addresses": addresses}]);
+    let config: HashMap<String, String> = HashMap::from([
+        ("hosts_spec".into(), spec.to_string()),
+        ("port".into(), addr.port().to_string()),
+        ("ssh_connect_timeout_seconds".into(), limit.into()),
+    ]);
+    let credentials: HashMap<String, String> = HashMap::from([(
+        "ssh_key_path".into(),
+        key_path.to_string_lossy().into_owned(),
+    )]);
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        SshConnector::new().execute("uname -r\n", &[], &config, &credentials),
+    )
+    .await
+    .expect("the SSH gather deadlocked")
+    .expect("a host that fails does not fail the sync");
+    (output, commands.load(Ordering::SeqCst))
+}
+
+#[tokio::test]
+async fn the_next_address_is_tried_when_nothing_answers() {
+    // Nothing listens on 127.0.0.2.
+    let (output, commands) = gather_from(&["127.0.0.2", "127.0.0.1"], Plays::Json, "10").await;
+
+    assert!(output.unreachable.is_empty(), "{:?}", output.unreachable);
+    // Under the host's name, whichever address answered.
+    assert_eq!(output.dataset.hostvars["web01.example.com"]["probe"], true);
+    assert_eq!(commands, 1);
+}
+
+#[tokio::test]
+async fn a_connection_lost_half_way_fails_the_host_and_runs_nothing_again() {
+    let (output, commands) = gather_from(&["127.0.0.1", "127.0.0.1"], Plays::Cut, "10").await;
+
+    // What had arrived is valid JSON, and still not the host's data: it is
+    // unreachable, so its last known data is kept.
+    assert_eq!(output.unreachable, vec!["web01.example.com".to_string()]);
+    assert!(output.dataset.hostvars.is_empty());
+    // The second address answers too, and the command was already sent.
+    assert_eq!(commands, 1);
+}
+
+#[tokio::test]
+async fn a_command_out_of_time_is_not_run_again_at_another_address() {
+    let (output, commands) = gather_from(&["127.0.0.1", "127.0.0.1"], Plays::Silent, "2").await;
+
+    assert_eq!(output.unreachable, vec!["web01.example.com".to_string()]);
+    assert_eq!(commands, 1);
 }

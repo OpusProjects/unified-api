@@ -168,8 +168,8 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auth-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "axum",
  "dashmap",
@@ -512,8 +512,8 @@ checksum = "cc14f565cf027a105f7a44ccf9e5b424348421a1d8952a8fc9d499d313107789"
 
 [[package]]
 name = "config-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "auth-rs",
  "axum",
@@ -528,8 +528,8 @@ dependencies = [
 
 [[package]]
 name = "connectors-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "rustix",
  "serde",
@@ -1195,8 +1195,8 @@ dependencies = [
 
 [[package]]
 name = "git-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "base64 0.23.1",
  "tokio",
@@ -1717,8 +1717,8 @@ checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
 name = "logs-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -1797,8 +1797,8 @@ dependencies = [
 
 [[package]]
 name = "metrics-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "auth-rs",
  "axum",
@@ -2322,8 +2322,8 @@ dependencies = [
 
 [[package]]
 name = "projects-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "dashmap",
  "git-rs",
@@ -2880,8 +2880,8 @@ dependencies = [
 
 [[package]]
 name = "secrets-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "reqwest",
  "serde",
@@ -3235,8 +3235,8 @@ dependencies = [
 
 [[package]]
 name = "ssh-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?branch=feat%2Fssh-rs#97a8b08a4e6451f7bcd22866810b66fafea2e6a4"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3876,8 +3876,8 @@ dependencies = [
 
 [[package]]
 name = "web-rs"
-version = "0.8.0"
-source = "git+https://github.com/OpusProjects/libs?tag=v0.8.0#7b80e50f26e954e6198b184e778a9a50740a536f"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
 dependencies = [
  "auth-rs",
  "axum",

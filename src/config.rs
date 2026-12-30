@@ -865,10 +865,10 @@ impl AppConfig {
         let mut check_cadence =
             |kind: &str, id: &str, schedule: &Option<String>, interval: Option<u64>| {
                 if let Some(expression) = schedule {
-                    if let Err(e) = crate::adapters::r#in::scheduler::parse_cron(expression) {
+                    if let Err(e) = cron_rs::Cron::parse(expression) {
                         errors.push(format!(
-                            "{} '{}' has an invalid cron schedule '{}': {}",
-                            kind, id, expression, e
+                            "{} '{}' has an invalid cron schedule: {}",
+                            kind, id, e
                         ));
                     }
                     if interval.is_some_and(|secs| secs > 0) {

@@ -626,6 +626,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cron-rs"
+version = "0.9.0"
+source = "git+https://github.com/OpusProjects/libs?tag=v0.9.0#f1ebe046c51439b1f422433e00dbd9fcef388731"
+dependencies = [
+ "croner",
+ "jiff",
+ "serde",
+]
+
+[[package]]
 name = "croner"
 version = "5.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -968,7 +978,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2402,7 +2412,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2749,7 +2759,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2936,7 +2946,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34d6267b8456f3b735f8b11b9ac358f269f18fddcc948ec588f0fa64cfc230fe"
 dependencies = [
  "annotate-snippets",
- "base64 0.22.1",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -3313,7 +3323,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3666,12 +3676,11 @@ dependencies = [
  "config-rs",
  "connectors-rs",
  "criterion",
- "croner",
+ "cron-rs",
  "dashmap",
  "futures",
  "git-rs",
  "http-body-util",
- "jiff",
  "logs-rs",
  "metrics",
  "metrics-rs",
@@ -3942,7 +3951,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
